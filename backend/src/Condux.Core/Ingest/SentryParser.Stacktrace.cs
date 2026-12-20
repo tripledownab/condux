@@ -150,7 +150,9 @@ public static partial class SentryParser
             {
                 Type = GetString(img, "type"),
                 CodeFile = GetString(img, "code_file"),
-                DebugId = GetString(img, "debug_id"),
+                // A proguard image names its mapping by "uuid" in Sentry's protocol rather than debug_id.
+                DebugId = GetString(img, "debug_id")
+                    ?? (GetString(img, "type") == "proguard" ? GetString(img, "uuid") : null),
                 ImageAddr = GetString(img, "image_addr"),
                 ImageSize = ParseImageSize(img),
             });

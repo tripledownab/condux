@@ -6,5 +6,5 @@
  */
 
 export type UploadDartSymbolMapParams = {
-debugId: string;
+  debugId: string;
 };

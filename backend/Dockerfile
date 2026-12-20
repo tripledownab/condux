@@ -9,6 +9,11 @@
 #   1. manifests only -> restore, with the NuGet store in a shared cache mount (never in layers);
 #   2. source -> publish every app in one stage, so shared projects compile once, not once per app;
 #   3. thin runtime stages that only copy their own publish output.
+# The services run on Microsoft's chiseled images: no shell, no package manager and no OS tools such as
+# login and passwd, so a CVE in one of those cannot reach them however long the base takes to ship its
+# fix. The "extra" variant keeps ICU and tzdata, which culture formatting and the weekly summary's named
+# time zones need. Nothing here may rely on a shell inside these containers (no RUN after the FROM, no
+# exec healthcheck, no `docker exec ... sh`). The symbolizer is the exception: it installs LLVM with apt.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
@@ -54,7 +59,7 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     dotnet publish backend/src/Condux.Runner/Condux.Runner.csproj -c Release -o /out/runner && \
     dotnet publish backend/src/Condux.Symbolizer/Condux.Symbolizer.csproj -c Release -o /out/symbolizer
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.14 AS relay
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled-extra AS relay
 WORKDIR /app
 COPY --from=build /out/relay .
 ENV ASPNETCORE_URLS=http://0.0.0.0:9000
@@ -62,7 +67,7 @@ EXPOSE 9000
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Condux.Relay.dll"]
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.14 AS controlplane
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled-extra AS controlplane
 WORKDIR /app
 COPY --from=build /out/controlplane .
 ENV ASPNETCORE_URLS=http://0.0.0.0:8080
@@ -70,13 +75,13 @@ EXPOSE 8080
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Condux.ControlPlane.dll"]
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0.14 AS consumer
+FROM mcr.microsoft.com/dotnet/runtime:10.0.16-noble-chiseled-extra AS consumer
 WORKDIR /app
 COPY --from=build /out/consumer .
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Condux.Consumer.dll"]
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0.14 AS conductor
+FROM mcr.microsoft.com/dotnet/runtime:10.0.16-noble-chiseled-extra AS conductor
 WORKDIR /app
 COPY --from=build /out/conductor .
 USER $APP_UID
@@ -85,7 +90,7 @@ ENTRYPOINT ["dotnet", "Condux.Conductor.dll"]
 # The customer-hosted runner (ADR-0033 slice 4, #68). Not in our compose stack: it runs on the customer's
 # machines, needs only outbound HTTPS to the control plane, and holds their model and source-host
 # credentials. Build it with `docker build --target runner -f backend/Dockerfile .` from the repo root.
-FROM mcr.microsoft.com/dotnet/runtime:10.0.14 AS runner
+FROM mcr.microsoft.com/dotnet/runtime:10.0.16-noble-chiseled-extra AS runner
 WORKDIR /app
 COPY --from=build /out/runner .
 USER $APP_UID
@@ -97,10 +102,13 @@ ENTRYPOINT ["dotnet", "Condux.Runner.dll"]
 # it pinned alike: the release pocket never changes, where an update pocket keeps only its newest version,
 # so a pin there stops resolving the day an update lands and fails every deploy that builds this image.
 # The base image names its Ubuntu release for the same reason. The CI integration job reads this ARG and
-# installs the same packages, so the tests and the image run the same LLVM version.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.14-noble AS symbolizer
+# installs the same packages, so the tests and the image run the same LLVM version. Being the one image
+# with a package manager, it takes the release's security updates at build, BEFORE LLVM is installed so
+# the upgrade cannot move LLVM off its pin: a base image can trail a fix by weeks.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble AS symbolizer
 ARG LLVM_VERSION=1:18.1.3-1
 RUN apt-get update && \
+    apt-get upgrade -y --no-install-recommends && \
     apt-get install -y --no-install-recommends llvm-18=$LLVM_VERSION llvm-18-runtime=$LLVM_VERSION \
         llvm-18-linker-tools=$LLVM_VERSION libllvm18=$LLVM_VERSION && \
     rm -rf /var/lib/apt/lists/*

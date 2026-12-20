@@ -33,9 +33,13 @@ public sealed class AnthropicMessagesClient(HttpClient http, AnthropicOptions op
 
     /// <summary>Send one user message under a system prompt and return the text output + token usage.
     /// The API key is passed per call so a run can use the org's BYO key (#65).</summary>
-    public async Task<ModelOutput> CreateAsync(
+    public Task<ModelOutput> CreateAsync(
         string model, string system, string user, string apiKey, string baseUrl,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        AgentTelemetry.InModelCallAsync(Provider, model, () => SendAsync(model, system, user, apiKey, ct), ct);
+
+    private async Task<ModelOutput> SendAsync(
+        string model, string system, string user, string apiKey, CancellationToken ct)
     {
         var body = new Request(
             model, MaxOutputTokens, new Thinking("adaptive"), system, [new Message("user", user)]);

@@ -3,12 +3,12 @@ using System.Linq;
 using Condux.Core.Events;
 using Condux.Core.Grouping;
 using Condux.Core.Sampling;
+using Condux.Messaging;
 using Condux.Notifications;
 using Condux.Storage.ClickHouse;
 using Condux.Storage.Postgres;
 using Condux.Telemetry;
 using Confluent.Kafka;
-using Confluent.Kafka.Admin;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -25,7 +25,7 @@ namespace Condux.Consumer;
 public sealed class ConsumerWorker(
     IConfiguration config, ILogger<ConsumerWorker> logger, IHttpClientFactory httpClientFactory,
     AlertDispatcher alertDispatcher, AutoFixDispatcher autoFixDispatcher, AutoTicketDispatcher autoTicketDispatcher,
-    ConduxSelfReporter selfReport)
+    ConduxSelfReporter selfReport, DrainHeartbeat heartbeat, EventGrouping grouper)
     : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
@@ -46,7 +46,7 @@ public sealed class ConsumerWorker(
         var sampleEvery = long.TryParse(config["CONDUX_SAMPLE_EVERY"], out var se) ? se : 20;
         var sampler = new IssueSampler(keepFirst, sampleEvery);
 
-        await EnsureTopicAsync(bootstrap, topic, stoppingToken);
+        await KafkaTopics.EnsureAsync(bootstrap, topic, logger, stoppingToken);
 
         var issues = new IssueRepository(pgConn);
         // Live dashboard badges (ADR-0030): nudges a project's SSE stream on a new/regressed issue.
@@ -57,17 +57,22 @@ public sealed class ConsumerWorker(
             new ClickHouseEventWriter(clickHouse()),
             new ClickHouseIssueStatsWriter(clickHouse()),
             new ClickHouseReleaseModuleWriter(clickHouse()),
-            logger);
+            new ClickHouseSessionWriter(clickHouse()),
+            logger,
+            selfReport.Report);
         // The runtime dependency inventory (ADR-0041): what an event says is actually installed, kept
         // once per release rather than once per event.
         var moduleRecorder = new ReleaseModuleRecorder(logger);
+        // An event an SDK delivered twice (a cached crash sent again on the next launch) counts once.
+        using var seenEvents = new SeenEvents();
+        // And so does a session update it sent twice, which rides in that same cached envelope. A memory of
+        // its own, so sessions cannot crowd events out of it.
+        using var seenSessionUpdates = new SeenEvents();
 
-        using var consumer = new ConsumerBuilder<string, string>(new ConsumerConfig
-        {
-            BootstrapServers = bootstrap,
-            GroupId = "condux-consumer",
-            AutoOffsetReset = AutoOffsetReset.Earliest,
-        }).Build();
+        // Offsets are stored as each event is taken (ConsumeAndStore), not by librdkafka on everything
+        // Consume returns: a held drain hands back what it was given while held (FlushHolding).
+        using var consumer = new ConsumerBuilder<string, string>(
+            ConsumerPolling.CreateConfig(bootstrap, "condux-consumer")).Build();
 
         consumer.Subscribe(topic);
         logger.LogInformation(
@@ -78,16 +83,25 @@ public sealed class ConsumerWorker(
         {
             try
             {
-                var result = consumer.Consume(TimeSpan.FromSeconds(1));
-                if (result?.Message?.Value is { } value && EventJson.ToEvent(value) is { } e)
+                var result = ConsumerPolling.ConsumeAndStore(consumer, TimeSpan.FromSeconds(1));
+                if (SessionMessages.IsSessions(result?.Message))
+                {
+                    // Release health (ADR-0056): counters only, never an issue, alert or stored event.
+                    batch.AddSessions(SessionMessages.ToRows(result!.Message, seenSessionUpdates));
+                }
+                else if (result?.Message?.Value is { } value && EventJson.ToEvent(value) is { } e)
                 {
                     // The message key is the numeric project id (set by the relay from the DSN-authed
                     // project). issues.project_id is a bigint FK to projects, so a non-numeric key can't
                     // be stored — skip it. ClickHouse keeps the key as a string (its sort key).
                     var projectKey = result.Message.Key;
-                    if (long.TryParse(projectKey, NumberStyles.None, CultureInfo.InvariantCulture, out var projectId))
+                    if (!long.TryParse(projectKey, NumberStyles.None, CultureInfo.InvariantCulture, out var projectId))
                     {
-                        var grouping = Fingerprinter.Compute(e);
+                        logger.LogWarning("skipping event with non-numeric project key {Key}", projectKey);
+                    }
+                    else if (seenEvents.TryRecordFirst(projectId, e.EventId))
+                    {
+                        var grouping = await grouper.ToGroupingAsync(projectId, e, stoppingToken);
                         // The sender's time, bounded to its receipt, before anything reads it.
                         e = EventMessages.ToFiledEvent(e, result.Message);
                         var seenAt = DateTimeOffset.FromUnixTimeMilliseconds(e.TimestampUnixMs);
@@ -131,15 +145,19 @@ public sealed class ConsumerWorker(
                     }
                     else
                     {
-                        logger.LogWarning("skipping event with non-numeric project key {Key}", projectKey);
+                        logger.LogDebug("skipping repeated event {EventId} of project {ProjectId}", e.EventId, projectId);
                     }
                 }
 
                 // Flush on a full batch, or when the topic is idle (result == null on timeout).
                 if (batch.ShouldFlush(idle: result is null))
                 {
-                    await batch.FlushAsync(stoppingToken);
+                    await FlushHolding.FlushOrHoldAsync(
+                        consumer, batch, logger, selfReport.Report, FlushHolding.RetryEvery, stoppingToken);
                 }
+
+                // Only a pass that got this far, so a hold or an error on every pass stops the pings.
+                heartbeat.Beat();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -178,32 +196,5 @@ public sealed class ConsumerWorker(
         }
 
         await alertDispatcher.DispatchAsync(projectId, notification.EventType, notification, cancellationToken);
-    }
-
-    // Create the topic up front (with retry until the broker is reachable) so the
-    // consumer never starts against a missing topic.
-    private async Task EnsureTopicAsync(string bootstrap, string topic, CancellationToken cancellationToken)
-    {
-        for (var attempt = 0; attempt < 15 && !cancellationToken.IsCancellationRequested; attempt++)
-        {
-            try
-            {
-                using var admin = new AdminClientBuilder(
-                    new AdminClientConfig { BootstrapServers = bootstrap }).Build();
-                await admin.CreateTopicsAsync(
-                    [new TopicSpecification { Name = topic, NumPartitions = 3, ReplicationFactor = 1 }]);
-                logger.LogInformation("created topic {Topic}", topic);
-                return;
-            }
-            catch (CreateTopicsException ex) when (ex.Results.All(r => r.Error.Code == ErrorCode.TopicAlreadyExists))
-            {
-                return; // already exists — fine
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning("ensure topic attempt {Attempt} failed: {Message}", attempt, ex.Message);
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
-            }
-        }
     }
 }

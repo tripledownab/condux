@@ -2,14 +2,16 @@ using System.Diagnostics;
 using Condux.Core.Events;
 using Condux.Storage.ClickHouse;
 using Condux.Storage.DebugFiles;
+using Condux.Storage.Proguard;
 using Microsoft.Extensions.Logging;
 
 namespace Condux.Storage.SourceMaps;
 
 /// <summary>
 /// Best-effort read-time symbolication of stored events: source maps rewrite minified JS frames (ADR-0028),
-/// the symbolizer resolves address-only native frames (ADR-0049), and a Flutter build's obfuscation map
-/// restores its class names in exception types and messages. Shared by the issue-detail/events endpoints,
+/// the symbolizer resolves address-only native frames (ADR-0049), a Flutter build's obfuscation map
+/// restores its class names in exception types and messages, and an Android build's R8 mapping retraces its
+/// Java frames (ADR-0057). Shared by the issue-detail/events endpoints,
 /// the MCP tools, the mapping suggestions and both fix paths, so the glue lives in exactly one place. Each
 /// pass registers only when what it needs is configured, so any may be null and the call then skips it;
 /// callers never branch. A pass that fails leaves the event as the other passes left it, so
@@ -25,7 +27,7 @@ namespace Condux.Storage.SourceMaps;
 /// </summary>
 public sealed class EventSymbolication(
     FrameSymbolicator? sourceMaps, NativeSymbolicator? native, DartTypeNames? dartTypes,
-    SymbolicationMetrics metrics, ILogger<EventSymbolication> logger)
+    ProguardSymbolicator? proguard, SymbolicationMetrics metrics, ILogger<EventSymbolication> logger)
 {
     /// <summary>
     /// How long one call waits for symbols unless its caller passes a budget of its own. A page of events would
@@ -37,7 +39,7 @@ public sealed class EventSymbolication(
     public async Task<IReadOnlyList<StoredEvent>> SymbolicateAsync(
         long projectId, IReadOnlyList<StoredEvent> events, CancellationToken cancellationToken = default)
     {
-        if ((sourceMaps is null && native is null && dartTypes is null) || events.Count == 0)
+        if ((sourceMaps is null && native is null && dartTypes is null && proguard is null) || events.Count == 0)
         {
             return events;
         }
@@ -71,7 +73,7 @@ public sealed class EventSymbolication(
     public async Task<Event> SymbolicateAsync(
         long projectId, Event parsed, TimeSpan budget, CancellationToken cancellationToken = default)
     {
-        if (sourceMaps is null && native is null && dartTypes is null)
+        if (sourceMaps is null && native is null && dartTypes is null && proguard is null)
         {
             return parsed;
         }
@@ -109,8 +111,8 @@ public sealed class EventSymbolication(
         }
     }
 
-    // Source maps first, then native frames, then obfuscated Dart class names; each pass works on what the
-    // one before it left.
+    // Source maps first, then native frames, then obfuscated Dart class names, then R8-obfuscated Java frames;
+    // each pass works on what the one before it left.
     private async Task<Event> RunPassesAsync(
         long projectId, Event parsed, NativeSymbolicator.Allowance allowance, SourceMapCache maps,
         CancellationToken budget, CancellationToken caller)
@@ -134,6 +136,12 @@ public sealed class EventSymbolication(
             current = await TryPassAsync(
                 SymbolicationMetrics.DartTypesPass, current,
                 ct => dartTypes.SymbolicateAsync(projectId, current, ct), budget, caller);
+        }
+        if (proguard is not null && !budget.IsCancellationRequested)
+        {
+            current = await TryPassAsync(
+                SymbolicationMetrics.ProguardPass, current,
+                ct => proguard.SymbolicateAsync(projectId, current, ct), budget, caller);
         }
         return current;
     }

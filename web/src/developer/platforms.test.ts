@@ -69,6 +69,11 @@ describe("platforms catalog", () => {
     expect(upload).toContain(`upload "$file" ${maps[1]}`);
     expect(upload).toContain("jq -r '.files[].debugId'");
     expect(upload).toContain("/api/dart-symbol-maps?debugId=$id");
+    // The R8 mapping, with the release URL-encoded: its + would read as a space written raw.
+    expect(upload).toContain("mapping=build/app/outputs/mapping/release/mapping.txt");
+    expect(upload).toContain('--arg r "your.application.id@$name+$code"');
+    expect(upload).toContain('"release=\\($r | @uri)&dist=\\($d | @uri)"');
+    expect(upload).toContain("/api/proguard-mappings");
     // GitHub's own expression syntax, written out rather than interpolated by the template literal.
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal GitHub Actions syntax is the point.
     expect(upload).toContain("${{ secrets.CONDUX_RELEASE_TOKEN }}");

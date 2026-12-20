@@ -38,8 +38,9 @@ public static partial class Scrubber
     // Widening it to catch those would mean guessing at arbitrary text, and a scrub that redacts real
     // data is a scrub people turn off, which costs more than the cases it would catch. The controls that
     // actually carry this weight are structural and sit earlier: IsSensitiveKey drops a value outright by
-    // its key, and the SDKs do not put headers on an event at all, so credentials mostly never arrive
-    // here to be matched. Reviewed and kept narrow deliberately, 2026-08-15.
+    // its key, and where SDKs do send headers or cookies (a request, a response context) they arrive
+    // under keys it names, so credentials mostly never reach this pattern. Reviewed and kept narrow
+    // deliberately, 2026-08-15.
     [GeneratedRegex(@"\b(?:sk|pk|ghp|gho|xox[baprs]|AKIA)[-_A-Za-z0-9]{10,}\b", RegexOptions.IgnoreCase)]
     private static partial Regex TokenRegex();
 
@@ -51,14 +52,18 @@ public static partial class Scrubber
     }
 
     /// <summary>
-    /// Whether a key's value should always be dropped regardless of its shape
-    /// (e.g. headers/tags named authorization, password, api-key).
+    /// Whether a key's value should always be dropped regardless of its shape: a credential (headers or
+    /// tags named authorization, password, api-key, a cookie) or a client's network address, which the
+    /// user scrub already drops from the user and which SDKs also report under these names (a span's
+    /// <c>client.address</c>, a forwarded header).
     /// </summary>
     public static bool IsSensitiveKey(string key)
     {
-        var k = key.ToLowerInvariant().Replace("-", "").Replace("_", "");
+        var k = key.ToLowerInvariant().Replace("-", "").Replace("_", "").Replace(".", "");
         return k is "authorization" or "password" or "passwd" or "secret"
-            or "token" or "apikey" or "cookie" or "setcookie"
+            or "token" or "apikey" or "cookie" or "cookies" or "setcookie"
+            or "ip" or "ipaddress" or "clientaddress" or "clientip" or "remoteaddr" or "remoteaddress"
+            or "xforwardedfor" or "xrealip" or "forwarded"
             || k.Contains("secret") || k.Contains("token")
             || k.Contains("password") || k.Contains("apikey");
     }

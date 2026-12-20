@@ -6,5 +6,5 @@
  */
 
 export type ListGithubBranchesParams = {
-repo: string;
+  repo: string;
 };

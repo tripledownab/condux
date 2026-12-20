@@ -1,0 +1,155 @@
+Retrace 8.9.27 (build 1d6cbecc9afd9991f4db5f517bdeba1da9347093 from go/r8bot (luci-r8-custom-ci-archive-0-stmt))
+== java.lang.RuntimeException a.a.<init>:2
+java.lang.RuntimeException: x
+	at com.example.App.<init>(App.kt:11)
+== java.lang.RuntimeException a.a.a:5
+java.lang.RuntimeException: x
+	at com.example.App.run(App.kt:21)
+== java.lang.RuntimeException a.a.b:7
+java.lang.RuntimeException: x
+	at com.example.Helper.help(Helper.java:30)
+	at com.example.App.process(App.kt:40)
+== java.lang.RuntimeException a.a.b:9
+java.lang.RuntimeException: x
+	at com.example.Helper.help(Helper.java:31)
+	at com.example.App.process(App.kt:41)
+== java.lang.RuntimeException a.a.c:11
+java.lang.RuntimeException: x
+	at com.example.App.single(App.kt:50)
+== java.lang.RuntimeException a.a.d:14
+java.lang.RuntimeException: x
+	at com.example.App.noOriginal(App.kt:14)
+== java.lang.RuntimeException a.a.e:3
+java.lang.RuntimeException: x
+	at com.example.App.catchAll(App.kt:60)
+== java.lang.RuntimeException a.a.e:0
+java.lang.RuntimeException: x
+	at com.example.App.catchAll(App.kt:60)
+== java.lang.RuntimeException a.a.f:9
+java.lang.RuntimeException: x
+	at com.example.App.legacy(App.kt:9)
+== java.lang.RuntimeException a.a.g:16
+java.lang.RuntimeException: x
+	at com.example.App.lambda$x$0(App.kt:70)
+== java.lang.RuntimeException a.a.h:17
+java.lang.RuntimeException: x
+	at com.example.App.overloadA(App.kt:80)
+	at com.example.App.overloadB(App.kt:90)
+== java.lang.RuntimeException a.a.i:20
+java.lang.RuntimeException: x
+	at com.example.App.shrunk(App.kt:100)
+	<OR> at com.example.App.shrunk(App.kt:101)
+== java.lang.RuntimeException a.a.a:99
+java.lang.RuntimeException: x
+	at com.example.App.a(App.kt:99)
+== java.lang.RuntimeException a.a.zz:1
+java.lang.RuntimeException: x
+	at com.example.App.zz(App.kt:1)
+== java.lang.RuntimeException a.b.a:1
+java.lang.RuntimeException: x
+	at com.example.Helper.help(Helper.java:30)
+== java.lang.RuntimeException a.c.a:1
+java.lang.RuntimeException: x
+	at com.example.NoSource.go(NoSource.java:5)
+== java.lang.RuntimeException a.d.a:1
+java.lang.RuntimeException: x
+	at com.example.Outer$Inner.go(Outer.java:6)
+== java.lang.RuntimeException a.e.a:1
+java.lang.RuntimeException: x
+	at com.example.Synth.go(Synth.java:7)
+== java.lang.RuntimeException a.f.a:4
+java.lang.RuntimeException: x
+	at com.example.Inlinee.inlinee(Inlinee.java:23)
+	at com.example.Npe.caller(Npe.kt:7)
+== java.lang.NullPointerException a.f.a:4
+java.lang.NullPointerException: x
+	at com.example.Npe.caller(Npe.kt:7)
+== java.lang.RuntimeException zz.zz.a:3
+java.lang.RuntimeException: x
+	at zz.zz.a(SourceFile:3)
+== java.lang.RuntimeException a.h.a:3
+java.lang.RuntimeException: x
+	at com.example.Ambiguous.first(Ambiguous.java:3)
+	<OR> at com.example.Ambiguous.second(Ambiguous.java:3)
+== java.lang.RuntimeException a.h.b:3
+java.lang.RuntimeException: x
+	at com.example.Ambiguous.same(Ambiguous.java:3)
+== java.lang.RuntimeException a.h.c:0
+java.lang.RuntimeException: x
+	at com.example.Ambiguous.ranged(Ambiguous.java)
+== java.lang.RuntimeException a.a.a:0
+java.lang.RuntimeException: x
+	at com.example.App.run(App.kt)
+== java.lang.RuntimeException a.a.b:0
+java.lang.RuntimeException: x
+	at com.example.App.process(App.kt)
+== java.lang.RuntimeException o.a.a:1 o.b.s:27
+java.lang.RuntimeException: x
+	at some.Class.outlineCaller(Class.java:98)
+== java.lang.RuntimeException a.a.a:5 a.a.b:7 a.a.g:16
+java.lang.RuntimeException: x
+	at com.example.App.run(App.kt:21)
+	at com.example.Helper.help(Helper.java:30)
+	at com.example.App.process(App.kt:40)
+	at com.example.App.lambda$x$0(App.kt:70)
+== a.g a.a.a:5
+com.example.MyException: x
+	at com.example.App.run(App.kt:21)
+== java.lang.RuntimeException a.i.a:0
+java.lang.RuntimeException: x
+	at com.example.Shapes.plain(Shapes.java)
+== java.lang.RuntimeException a.i.a:5
+java.lang.RuntimeException: x
+	at com.example.Shapes.plain(Shapes.java:5)
+== java.lang.RuntimeException a.i.a:1
+java.lang.RuntimeException: x
+	at com.example.Shapes.ranged(Shapes.java:10)
+== java.lang.RuntimeException a.i.b:5
+java.lang.RuntimeException: x
+	at com.example.Shapes.same(Shapes.java:5)
+== java.lang.RuntimeException a.i.b:1
+java.lang.RuntimeException: x
+	at com.example.Shapes.same(Shapes.java:10)
+== java.lang.RuntimeException a.i.c:0
+java.lang.RuntimeException: x
+	at com.example.Shapes.one(Shapes.java)
+== java.lang.RuntimeException a.i.c:5
+java.lang.RuntimeException: x
+	at com.example.Shapes.two(Shapes.java:20)
+== java.lang.RuntimeException a.i.c:9
+java.lang.RuntimeException: x
+	at com.example.Shapes.c(Shapes.java:9)
+== java.lang.RuntimeException a.i.d:0
+java.lang.RuntimeException: x
+	at com.example.In.inl(In.java)
+== java.lang.RuntimeException a.i.d:1
+java.lang.RuntimeException: x
+	at com.example.In.inl(In.java:5)
+	at com.example.Shapes.outer(Shapes.java:30)
+== java.lang.RuntimeException a.i.e:1
+java.lang.RuntimeException: x
+	at com.example.Shapes.ca(Shapes.java:60)
+	<OR> at com.example.Shapes.other(Shapes.java:70)
+== java.lang.RuntimeException a.i.e:3
+java.lang.RuntimeException: x
+	at com.example.Shapes.ca(Shapes.java:60)
+== java.lang.RuntimeException a.i.e:0
+java.lang.RuntimeException: x
+	at com.example.Shapes.ca(Shapes.java:60)
+== java.lang.RuntimeException a.i.f:0
+java.lang.RuntimeException: x
+== java.lang.RuntimeException a.i.f:7
+java.lang.RuntimeException: x
+== java.lang.RuntimeException a.i.f:1
+java.lang.RuntimeException: x
+== java.lang.NullPointerException a.j.e:1
+java.lang.NullPointerException: x
+== java.lang.RuntimeException a.j.e:1
+java.lang.RuntimeException: x
+	at com.example.Rewritten.kept(Rewritten.java:47)
+== java.lang.RuntimeException a.k.e:1
+java.lang.RuntimeException: x
+	at com.example.Skips.keep(Skips.java:10)
+== java.lang.NullPointerException a.l.c:3
+java.lang.NullPointerException: x
+	at com.example.Dups.dup2(Dups.java:9)

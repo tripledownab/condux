@@ -103,7 +103,7 @@ public sealed class CveFixVerifierTest(PostgresFixture pg, ClickHouseFixture ch)
         [
             .. Enumerable.Range(0, ClickHouseReleaseModuleReader.MaxSightings + 1).Select(i => ClickHouseReleaseModuleWriter.ToRow(
                 projectId.ToString(System.Globalization.CultureInfo.InvariantCulture), "1.4.2", $"env-{i}",
-                new ReleaseModule("npm", "lodash", "4.17.21"), MergedAt.AddDays(1), 90)),
+                new ReleaseModule("npm", "lodash", "4.17.21"), MergedAt.AddDays(1), ClickHouseFixture.FixedDateRetentionDays)),
         ]);
 
         var (sightings, complete) = await new ClickHouseReleaseModuleReader(http).ReadSightingsSinceAsync(
@@ -167,7 +167,7 @@ public sealed class CveFixVerifierTest(PostgresFixture pg, ClickHouseFixture ch)
         [
             ClickHouseReleaseModuleWriter.ToRow(
                 projectId.ToString(System.Globalization.CultureInfo.InvariantCulture), "1.4.2", "production",
-                new ReleaseModule("PyPI", "Zope_Interface", "5.4.0"), MergedAt.AddDays(1), 90),
+                new ReleaseModule("PyPI", "Zope_Interface", "5.4.0"), MergedAt.AddDays(1), ClickHouseFixture.FixedDateRetentionDays),
         ]);
 
         var (sightings, _) = await new ClickHouseReleaseModuleReader(http).ReadSightingsSinceAsync(
@@ -228,7 +228,7 @@ public sealed class CveFixVerifierTest(PostgresFixture pg, ClickHouseFixture ch)
         [
             ClickHouseReleaseModuleWriter.ToRow(
                 projectId.ToString(System.Globalization.CultureInfo.InvariantCulture), "1.4.2", environment,
-                new ReleaseModule("npm", "lodash", version), at, 90),
+                new ReleaseModule("npm", "lodash", version), at, ClickHouseFixture.FixedDateRetentionDays),
         ]);
     }
 

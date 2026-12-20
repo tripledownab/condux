@@ -31,7 +31,7 @@ public sealed record EventRow(
 /// </summary>
 public sealed class ClickHouseEventWriter(HttpClient http)
 {
-    public Task InsertAsync(IReadOnlyList<EventRow> rows, CancellationToken cancellationToken = default) =>
+    public Task<int?> InsertAsync(IReadOnlyList<EventRow> rows, CancellationToken cancellationToken = default) =>
         ClickHouseInsert.RowsAsync(http, "condux.events", rows, cancellationToken);
 
     /// <summary>Map a normalized event to a ClickHouse row. <paramref name="retentionDays"/> (the project's
@@ -47,7 +47,9 @@ public sealed class ClickHouseEventWriter(HttpClient http)
         return new EventRow(
             projectId,
             issueId,
-            e.EventId,
+            // Again here, for an event the relay put on the topic before its parser took the id in this
+            // form: the column is a FixedString(32).
+            EventIds.ToEventId(e.EventId),
             // A unix number, never text (see ClickHouseInsert).
             ms,
             e.Level.ToString().ToLowerInvariant(),

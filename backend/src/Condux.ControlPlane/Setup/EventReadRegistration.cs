@@ -27,6 +27,8 @@ internal static class EventReadRegistration
         // The runtime dependency inventory (ADR-0041), which tells the CVE findings surface whether a
         // vulnerable package was actually seen running.
         services.AddClickHouseReader<ClickHouseReleaseModuleReader>(url, user, password);
+        // Release health (ADR-0056), from the release_sessions rollup.
+        services.AddClickHouseReader<ClickHouseReleaseHealthReader>(url, user, password);
 
         // Object storage (S3-compatible) for source-map artifacts (ADR-0028), and the symbolication built
         // on it (issue detail/events, MCP tools, fix context). Opt-in: the IObjectStore client registers

@@ -6,5 +6,5 @@
  */
 
 export type SsoStartParams = {
-email?: string;
+  email?: string;
 };

@@ -2,6 +2,7 @@ using Condux.Core.Http;
 using Condux.Storage.DebugFiles;
 using Condux.Storage.ObjectStore;
 using Condux.Storage.Postgres;
+using Condux.Storage.Proguard;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -45,6 +46,11 @@ public static class EventSymbolicationRegistration
             // storage configured; restoring names needs no symbolizer.
             services.TryAddSingleton(new DartSymbolMapRepository(postgres));
             services.AddSingleton<DartTypeNames>();
+            // R8 mappings are uploaded with object storage too, and are read from Postgres alone.
+            services.TryAddSingleton(new ProguardMappingRepository(postgres));
+            services.AddSingleton<ProguardClassCache>();
+            services.AddSingleton<ProguardClassReader>();
+            services.AddSingleton<ProguardSymbolicator>();
             if (symbolizer is not null)
             {
                 services.TryAddSingleton(new DebugFileRepository(postgres));
@@ -62,7 +68,7 @@ public static class EventSymbolicationRegistration
 
         services.AddSingleton(sp => new EventSymbolication(
             sp.GetService<FrameSymbolicator>(), sp.GetService<NativeSymbolicator>(), sp.GetService<DartTypeNames>(),
-            sp.GetRequiredService<SymbolicationMetrics>(), sp.GetRequiredService<ILogger<EventSymbolication>>()));
+            sp.GetService<ProguardSymbolicator>(), sp.GetRequiredService<SymbolicationMetrics>(), sp.GetRequiredService<ILogger<EventSymbolication>>()));
         return services;
     }
 

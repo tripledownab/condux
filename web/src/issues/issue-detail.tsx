@@ -6,7 +6,6 @@ import { useGetIssue, useListMembers, useMe } from "@/src/api/generated/condux";
 import type { IssueSummary } from "@/src/api/generated/model";
 import { Notice } from "@/src/components/notice";
 import { Button } from "@/src/components/ui/button";
-import { formatRelativeTime } from "@/src/lib/time";
 import { canManageOrg } from "@/src/orgs/current-org";
 import { AgentFailurePanel } from "./agent-failure-panel";
 import { ProjectStatus, useCurrentProject } from "./current-project";
@@ -24,6 +23,7 @@ import { IssueActions } from "./issue-actions";
 import { IssueChart } from "./issue-chart";
 import { usersAffected } from "./issue-facets";
 import { statusKey } from "./issue-format";
+import { IssueMetaRail } from "./issue-meta-rail";
 import { IssueNotes } from "./issue-notes";
 import { IssueTicket } from "./issue-ticket";
 import { LevelBadge } from "./level-badge";
@@ -224,50 +224,6 @@ function IssueLabels({ issue }: { issue: IssueSummary }) {
         {translateStatus(statusKey(issue.status))}
       </span>
     </>
-  );
-}
-
-// The right rail's impact block (layout 30): events, distinct users (from the sampled events, so a
-// floor not a total), first and last seen.
-function IssueMetaRail({
-  issue,
-  users,
-  assigneeEmail,
-}: {
-  issue: IssueSummary;
-  users: number;
-  assigneeEmail: string | null;
-}) {
-  const translate = useTranslations("issues.detail");
-  // Bare on the rail's own tint; the rail's left border is chrome enough.
-  return (
-    <section>
-      <dl className="grid grid-cols-2 gap-y-2 text-sm">
-        <dt className="text-xs uppercase text-muted-foreground">{translate("events")}</dt>
-        <dd className="text-right font-medium text-foreground">{issue.eventCount}</dd>
-        <dt className="text-xs uppercase text-muted-foreground">{translate("users")}</dt>
-        <dd className="text-right font-medium text-foreground">{users}</dd>
-        <dt className="text-xs uppercase text-muted-foreground">{translate("firstSeen")}</dt>
-        <dd className="text-right text-foreground">{formatRelativeTime(issue.firstSeen)}</dd>
-        {issue.firstRelease ? (
-          <>
-            <dt className="text-xs uppercase text-muted-foreground">{translate("firstRelease")}</dt>
-            <dd
-              className="min-w-0 truncate text-right font-mono text-foreground"
-              title={issue.firstRelease}
-            >
-              {issue.firstRelease}
-            </dd>
-          </>
-        ) : null}
-        <dt className="text-xs uppercase text-muted-foreground">{translate("lastSeen")}</dt>
-        <dd className="text-right text-foreground">{formatRelativeTime(issue.lastSeen)}</dd>
-        <dt className="text-xs uppercase text-muted-foreground">{translate("assignee")}</dt>
-        <dd className="min-w-0 truncate text-right text-foreground">
-          {assigneeEmail ?? translate("unassigned")}
-        </dd>
-      </dl>
-    </section>
   );
 }
 

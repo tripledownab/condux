@@ -121,5 +121,10 @@ public sealed class RelayPostgresAuthTest(PostgresFixture pg) : IClassFixture<Po
         public Task PublishAsync(string projectId, Condux.Core.Events.Event e, int retentionDays,
             long sentAtUnixMs, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException(Message);
+
+        public Task PublishSessionsAsync(string projectId,
+            IReadOnlyList<Condux.Core.Sessions.SessionTally> tallies, int retentionDays, long sentAtUnixMs,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException(Message);
     }
 }

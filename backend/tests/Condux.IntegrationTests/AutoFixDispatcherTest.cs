@@ -65,7 +65,7 @@ public sealed class AutoFixDispatcherTest(PostgresFixture pg) : IClassFixture<Po
         new PostgresAiFixQuota(pg.ConnectionString), new PostgresAiFixSpend(pg.ConnectionString), publisher,
         new PostgresJobLeaseStore(pg.ConnectionString), new PostgresFixStore(pg.ConnectionString),
         PauseNotifier(pauseSink),
-        new EventSymbolication(symbolicator, native: null, dartTypes: null, TestMetrics.ToSymbolicationMetrics(), NullLogger<EventSymbolication>.Instance),
+        new EventSymbolication(symbolicator, native: null, dartTypes: null, proguard: null, TestMetrics.ToSymbolicationMetrics(), NullLogger<EventSymbolication>.Instance),
         NullLogger<AutoFixDispatcher>.Instance);
 
     // An org at the given tier + mode, a project, and optionally a linked repo + GitHub installation.

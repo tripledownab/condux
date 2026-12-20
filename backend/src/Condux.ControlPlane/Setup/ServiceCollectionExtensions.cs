@@ -37,6 +37,7 @@ internal static class ServiceCollectionExtensions
         services.AddSingleton(new SavedViewRepository(postgres));
         services.AddSingleton(new OrgRepository(postgres));
         services.AddSingleton(new ProjectRepository(postgres));
+        services.AddSingleton(new ProjectSummaryRepository(postgres));
         services.AddSingleton(new DsnKeyRepository(postgres));
         services.AddSingleton(new UserRepository(postgres));
         services.AddSingleton(new SessionRepository(postgres));
@@ -58,8 +59,9 @@ internal static class ServiceCollectionExtensions
         services.AddSingleton(new SourceMapArtifactRepository(postgres));
         services.AddSingleton(new DebugFileRepository(postgres));
         services.AddSingleton(new DartSymbolMapRepository(postgres));
+        services.AddSingleton(new ProguardMappingRepository(postgres));
         services.AddSingleton<UploadBodyBudget>();
-        services.AddSingleton<DartSymbolMapUploadGate>();
+        services.AddSingleton<SymbolMapUploadGate>();
         services.AddUploadStorage(cfg, postgres);
         services.AddSingleton(new AlertRuleRepository(postgres));
         services.AddSingleton(new OrgNotificationChannelRepository(postgres));

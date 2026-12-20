@@ -37,6 +37,9 @@ export type ParsedEvent = {
   breadcrumbs: ParsedBreadcrumb[];
   tags: Record<string, string>;
   contexts: Record<string, string>;
+  // Every context the SDK sent, by name, each member as text; `contexts` is the facet form of a few.
+  contextDetails: Record<string, Record<string, string>>;
+  extra: Record<string, string>;
   modules: Record<string, string>;
   user?: { id?: string; username?: string };
   userKey: string;
@@ -102,6 +105,8 @@ export function parseEventPayload(payload: string): ParsedEvent | null {
     })),
     tags: asStringMap(root.Tags),
     contexts: asStringMap(root.Contexts),
+    contextDetails: asContextDetails(root.ContextDetails),
+    extra: asStringMap(root.Extra),
     modules: asStringMap(root.Modules),
     user:
       typeof root.User === "object" && root.User !== null
@@ -171,9 +176,29 @@ function asStringMap(value: unknown): Record<string, string> {
   return map;
 }
 
-// Whether an event has anything for the evidence block (stack frames or breadcrumbs); callers skip
-// the block entirely when there is nothing, so no empty spacing renders.
+// Events stored before contexts were kept have none, and a context with no text member is dropped.
+function asContextDetails(value: unknown): Record<string, Record<string, string>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return {};
+  }
+  const details: Record<string, Record<string, string>> = {};
+  for (const [name, members] of Object.entries(value)) {
+    const map = asStringMap(members);
+    if (Object.keys(map).length > 0) {
+      details[name] = map;
+    }
+  }
+  return details;
+}
+
+// Whether an event has anything for the evidence block (stack frames, breadcrumbs, contexts or extra);
+// callers skip the block entirely when there is nothing, so no empty spacing renders.
 export function hasEvidence(event: ParsedEvent): boolean {
   const primary = primaryException(event);
-  return (primary?.frames.length ?? 0) > 0 || event.breadcrumbs.length > 0;
+  return (
+    (primary?.frames.length ?? 0) > 0 ||
+    event.breadcrumbs.length > 0 ||
+    Object.keys(event.contextDetails).length > 0 ||
+    Object.keys(event.extra).length > 0
+  );
 }

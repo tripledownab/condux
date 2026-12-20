@@ -36,7 +36,7 @@ x-object-store-env: &object-store-env
 
 services:
   postgres:
-    image: postgres:17.11-alpine
+    image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -50,7 +50,7 @@ services:
       retries: 10
 
   clickhouse:
-    image: clickhouse/clickhouse-server:24.8.14.39
+    image: clickhouse/clickhouse-server:24.8.14.39@sha256:1ffa82edee000a42c09313bd9f1293d94c570aee74babc1b3ca9983a35fa597b
     environment:
       CLICKHOUSE_USER: ${CLICKHOUSE_USER}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
@@ -77,7 +77,7 @@ services:
   # external (host → localhost:19092), each advertised at the address its clients
   # actually use — the piece that has to be right for consumer groups to work.
   redpanda:
-    image: redpandadata/redpanda:v24.2.27
+    image: redpandadata/redpanda:v24.2.27@sha256:0dfbbae80ddb2e6d8fa4780a2adb9f8322ee38e0cc81bac1e6feac4345d56a13
     command:
       - redpanda
       - start
@@ -101,7 +101,7 @@ services:
 
   # Valkey (BSD-3) — the permissive, Redis-compatible fork; drop-in for Redis.
   valkey:
-    image: valkey/valkey:8.1.10-alpine
+    image: valkey/valkey:8.1.10-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507
     ports: ["127.0.0.1:6379:6379"]
 
   # S3-compatible object store for LOCAL DEV ONLY (source maps, ADR-0028). Production targets the S3 API
@@ -118,7 +118,7 @@ services:
   # so no second client container is needed. A named volume rather than a bind mount because the image
   # runs as a non-root uid, and a host directory Docker creates on Linux is root-owned.
   object-store:
-    image: ghcr.io/rustfs/rustfs:1.0.1
+    image: ghcr.io/rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
     entrypoint: ["sh", "-c", "mkdir -p \"/data/$$CONDUX_S3_BUCKET\" && exec /entrypoint.sh rustfs"]
     environment:
       RUSTFS_ACCESS_KEY: ${DEV_S3_ACCESS_KEY}
@@ -133,7 +133,7 @@ services:
   # delivery works with no config; read the caught mail in the web inbox at http://localhost:8025. Dev-only:
   # the prod override parks it behind a profile so it never starts there (same pattern as object-store).
   mailpit:
-    image: axllent/mailpit:v1.31.5
+    image: axllent/mailpit:v1.31.6@sha256:23fe39e81bde596a918000b3135c0f85dc8bb4c9ea6be274b051143f3e300387
     ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
 
   # Keycloak (Apache-2.0) — a local OIDC identity provider to manually verify enterprise SSO (#72, ADR-0032)
@@ -146,7 +146,7 @@ services:
   # Settings -> SSO. No other service depends_on it (it is optional), so leaving the profile off
   # cannot affect the rest of the stack.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.1
+    image: quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
     profiles: ["sso-test"]
     command: ["start-dev", "--import-realm"]
     environment:
@@ -399,6 +399,7 @@ services:
       # OpenTelemetry traces + metrics (#75) — opt-in, off unless set. Point at an OTLP collector to enable.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       CONDUX_SELF_DSN: ${CONDUX_SELF_DSN:-} # Condux on Condux (#75): the workers report their own errors, opt-in
+      CONDUX_AGENT_TRACES_DSN: ${CONDUX_AGENT_TRACES_DSN:-} # the agent's own spans to a project (GenAI conventions), opt-in
       CONDUX_POSTGRES: *postgres-connection
       # The fix-verification watcher (ADR-0019) reads issue stats from ClickHouse.
       CONDUX_CLICKHOUSE_URL: "http://clickhouse:8123"
@@ -480,7 +481,7 @@ services:
   # missing a migration. An empty directory is a wrong mount, not success. deploy/migrations/run.sh, the Helm
   # job's runner, has both rules too.
   clickhouse-init:
-    image: clickhouse/clickhouse-server:24.8.14.39
+    image: clickhouse/clickhouse-server:24.8.14.39@sha256:1ffa82edee000a42c09313bd9f1293d94c570aee74babc1b3ca9983a35fa597b
     depends_on: [clickhouse]
     volumes:
       - ../migrations/clickhouse:/migrations:ro
@@ -505,7 +506,7 @@ services:
   # One-shot: apply the Postgres migrations, stopping at the first failure, through the same script the Helm
   # job runs (deploy/migrations/apply-postgres.sh says which files run).
   postgres-init:
-    image: postgres:17.11-alpine
+    image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
     depends_on:
       postgres: { condition: service_healthy }
     volumes:

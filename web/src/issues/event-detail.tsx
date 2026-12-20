@@ -1,13 +1,14 @@
 "use client";
 
 // One sampled event as the issue page shows it: its metadata chips and its breadcrumb trail, with the
-// stack trace from stack-trace.tsx placed between them.
+// stack trace from stack-trace.tsx placed between them and its contexts from event-contexts.tsx after.
 
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import type { FrameLink } from "@/src/api/generated/model";
 import { formatTimestamp } from "@/src/lib/time";
 import { toAgentFailure } from "./agent-failure";
+import { EventContexts } from "./event-contexts";
 import type { ParsedEvent } from "./event-payload";
 import { primaryException } from "./event-payload";
 import { StackTrace } from "./stack-trace";
@@ -21,6 +22,7 @@ export function EventDetail({ event }: { event: ParsedEvent }) {
       <EventChips event={event} />
       <StackTrace event={event} />
       <Breadcrumbs event={event} />
+      <EventContexts event={event} />
     </div>
   );
 }
@@ -38,6 +40,7 @@ export function EventEvidence({
     <div className="flex flex-col gap-4">
       <StackTrace event={event} links={links} />
       <Breadcrumbs event={event} />
+      <EventContexts event={event} />
     </div>
   );
 }

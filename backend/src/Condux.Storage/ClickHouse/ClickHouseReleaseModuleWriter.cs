@@ -26,7 +26,7 @@ public sealed record ReleaseModuleRow(
 /// </summary>
 public sealed class ClickHouseReleaseModuleWriter(HttpClient http)
 {
-    public Task InsertAsync(IReadOnlyList<ReleaseModuleRow> rows, CancellationToken cancellationToken = default) =>
+    public Task<int?> InsertAsync(IReadOnlyList<ReleaseModuleRow> rows, CancellationToken cancellationToken = default) =>
         ClickHouseInsert.RowsAsync(http, "condux.release_modules", rows, cancellationToken);
 
     /// <summary>

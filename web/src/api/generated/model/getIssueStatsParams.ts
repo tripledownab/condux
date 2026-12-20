@@ -6,5 +6,5 @@
  */
 
 export type GetIssueStatsParams = {
-hours?: number;
+  hours?: number;
 };

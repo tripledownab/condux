@@ -52,6 +52,12 @@ internal sealed class FailAfterPublisher(int succeed) : IEventPublisher
         Published++;
         return Task.CompletedTask;
     }
+
+    // OTLP carries no sessions, so nothing here publishes them.
+    public Task PublishSessionsAsync(
+        string projectId, IReadOnlyList<Condux.Core.Sessions.SessionTally> tallies, int retentionDays, long sentAtUnixMs,
+        CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("OTLP publishes no sessions");
 }
 
 internal static class OtlpTestHosts

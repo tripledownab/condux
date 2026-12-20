@@ -7,6 +7,103 @@ with no other context, and keep production specifics, internal reasoning and com
 Because this file is tracked, the text is reviewed in a pull request like any other change rather than
 being typed into a release box at the moment everyone wants the release out.
 
+## 0.8.0
+**Five things want your attention before you upgrade.** The backend images no longer contain a shell,
+so anything that runs a command inside them stops working. Every third party image in the Compose files
+is now pinned to a digest, so the first `up` after upgrading can pull and restart Postgres, ClickHouse,
+Redpanda, Valkey and the edge even though their versions are unchanged: it does wherever the host holds
+an older build of the same release. OpenTelemetry 1.21 changed how the .NET thread pool queue length
+is exported, so a Prometheus pipeline that showed `dotnet_thread_pool_queue_length_total` now shows
+`dotnet_thread_pool_queue_length`: move any dashboard or alert on the old name. An event an SDK sends
+twice within an hour is now stored and counted once, so event counts for mobile apps can drop. And two
+ClickHouse migrations and one Postgres migration run on upgrade.
+
+### Release health
+
+Sentry SDKs send session updates in their envelopes by default. The relay used to drop them. It now
+reads up to 100 session items per envelope and rolls them up per project, release, environment and
+hour, so Condux can say whether a release started and what share of its sessions crashed. Sessions are
+never charged to your monthly event allowance.
+
+Each project's Releases tab shows a table per release and environment over a window of 7 to 90 days:
+sessions, crash free sessions and users, crashed, abnormal and errored sessions and the last session.
+A rate that cannot be computed reads as no sessions or no user ids, never as 100%. The same figures come
+from `GET /api/projects/<id>/release-health` (1 to 90 days, 14 by default, optionally one release) and
+the read only MCP tool `list_release_health`.
+
+A crashed session counts once even when the SDK sends it again. sentry-android sends a crash as the
+process dies and again from its cache on the next launch. Both copies used to count. A session's
+crashed, abnormal and unhandled outcomes are now counted by its session id. A crash stored before you
+upgrade and sent again after it can still count twice.
+
+### Android stack traces deobfuscated from R8 mappings
+
+Upload a build's `mapping.txt`, plain or gzipped, to `POST /api/proguard-mappings` with a release token,
+naming the `release` its events carry and, where you have them, its `dist` or the mapping's ProGuard
+UUID. Java frames are retraced by R8's own rules wherever events are read (the issue page, the events
+table, MCP and both fix paths) and in the consumer before grouping, so an issue survives R8 renaming
+classes between builds. The stored
+event stays as sent. Mappings need object storage, count against your organisation's upload quota and
+expire with your other uploads. The Developer guide's Flutter entry has the CI step.
+
+### An event sent twice is stored once
+
+Sentry SDKs deliver at least once. A crash cached on a device is sent again on the next launch, while a
+send whose answer was lost is retried under the same id. The consumer now remembers each project's event
+ids for an hour and files a repeat nowhere, so it raises no alert, starts no fix and adds nothing to the
+counts. The memory is per process and bounded, so a restart or a full cache lets a repeat through as
+before. It never drops a new event. An event id that is not a UUID is replaced with a new one, as
+Sentry does.
+
+### More of each event on the issue page
+
+Every Sentry context an event carries is now kept, including an app's own contexts and Sentry's app
+context. The issue page and MCP show them. Android permissions show as a list of names with a dot
+for granted or denied. The device facet reads the model rather than the device name, which sentry-dart
+sets to the host name, so a Flutter app's Android devices no longer all read as `localhost`. The device
+name is no longer stored.
+
+### Projects overview
+
+The Projects page is a table you can sort by any column: name, platform, unresolved issues, last event
+and created. A click anywhere on a row opens the project. The figures come from
+`GET /api/orgs/<id>/projects/summaries`.
+
+### Ingest keeps going through store trouble
+
+A row ClickHouse cannot read is skipped and counted instead of failing its batch, which used to stall
+every later event write until the consumer restarted. While ClickHouse cannot take a batch at all, the
+consumer pauses and retries every 5 seconds instead of buffering in memory, so the backlog waits on the
+broker and nothing is lost to a restart. It keeps polling the broker meanwhile, so it stays in its
+consumer group however long the outage lasts.
+
+The production overlay passes `CONDUX_CONSUMER_HEARTBEAT_URL` from `.env.prod` to the consumer. Set it to
+a push monitor's URL and the consumer pings it at most once a minute while it drains. A stopped drain, a
+hold or a dead process stops the pings, which a relay or control plane probe cannot see.
+
+### The fix agent's own traces
+
+Set `CONDUX_AGENT_TRACES_DSN` to a project's DSN and the conductor exports its own agent run, model call
+and tool spans there, named by the OpenTelemetry GenAI conventions. A span carries the operation,
+provider, model, tool name and on failure an error type, never a prompt, a file, a tool result or an
+exception message. Off by default.
+
+### Security and images
+
+- The .NET runtime is 10.0.16, which fixes a denial of service in `System.Text.Json` (CVE-2026-128145).
+  The relay parses every ingest payload with it, so upgrade soon if your relay takes events from the
+  internet.
+- The relay, control plane, consumer, conductor and runner images are Microsoft's chiseled images. They
+  contain no shell, package manager or OS tools such as `login`, so a vulnerability in one of those does
+  not reach them. Read a container's environment with `docker inspect` rather than `docker exec`.
+- Every third party image in the Compose files names its release and a digest. A host keeps the copy of a
+  tag it pulled first, so an upstream rebuild of the same release to ship a security fix never reached a
+  running deployment. With the digest in the file, a rebuild arrives as a change to it.
+- The web image and the symbolizer take their distribution's security updates at build time.
+- Production overlay only: the edge requests P-384 certificate keys and uses Let's Encrypt alone, with
+  no fallback issuer.
+- Dependency updates include Next.js 16.4.5, DOMPurify 3.5.0, OpenTelemetry 1.21 and RustFS 1.0.3.
+
 ## 0.7.0
 **Five things want your attention before you upgrade.** If you run the production Compose overlay, its
 network now has IPv6 and an existing network cannot gain it in place. If a proxy sits in front of the

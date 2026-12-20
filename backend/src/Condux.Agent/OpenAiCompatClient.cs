@@ -22,8 +22,13 @@ public sealed class OpenAiCompatClient(HttpClient http) : IModelClient
 
     public bool SupportsTools => true;
 
-    public async Task<ModelOutput> CreateAsync(
-        string model, string system, string user, string apiKey, string baseUrl, CancellationToken ct = default)
+    public Task<ModelOutput> CreateAsync(
+        string model, string system, string user, string apiKey, string baseUrl, CancellationToken ct = default) =>
+        AgentTelemetry.InModelCallAsync(
+            Provider, model, () => SendAsync(model, system, user, apiKey, baseUrl, ct), ct);
+
+    private async Task<ModelOutput> SendAsync(
+        string model, string system, string user, string apiKey, string baseUrl, CancellationToken ct)
     {
         // The org supplies this and the conductor runs inside the deployment, so an unchecked value is a
         // request we would make on the org's behalf from the inside. Checked HERE rather than where the

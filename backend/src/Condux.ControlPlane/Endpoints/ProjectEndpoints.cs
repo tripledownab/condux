@@ -36,6 +36,14 @@ internal static class ProjectEndpoints
             .WithName("listProjects").WithTags("Provisioning")
             .RequireAuthorization().AddEndpointFilter(OrgAuthorization.RequireOrgRole(OrgRole.Member));
 
+        // The unresolved issue count and latest event of every project in the org, for the projects overview.
+        // Kept off ProjectRecord so the list the project switcher reads does not pay for the counts.
+        app.MapGet("/api/orgs/{orgId:long}/projects/summaries",
+                async (long orgId, ProjectSummaryRepository summaries) =>
+                    TypedResults.Ok(await summaries.ListByOrgAsync(orgId)))
+            .WithName("listProjectSummaries").WithTags("Provisioning")
+            .RequireAuthorization().AddEndpointFilter(OrgAuthorization.RequireOrgRole(OrgRole.Member));
+
         // A single project by its public UUID: the per-project detail page, reading one row instead of
         // the org list. The bigint id never appears in a URL (#125). Member+ on the owning org.
         app.MapGet("/api/projects/{projectId:guid}",

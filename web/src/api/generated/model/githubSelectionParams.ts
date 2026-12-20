@@ -6,5 +6,5 @@
  */
 
 export type GithubSelectionParams = {
-token: string;
+  token: string;
 };

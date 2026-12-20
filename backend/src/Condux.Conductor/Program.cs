@@ -24,6 +24,7 @@ ProcessTermination.ExitOnUnhandledException();
 // OpenTelemetry (traces + metrics over OTLP; opt-in via OTEL_EXPORTER_OTLP_ENDPOINT).
 builder.AddConduxTelemetry("condux-conductor");
 builder.AddConduxSelfReporting(); // Condux on Condux (#75): the conductor workers report their own errors, opt-in
+builder.AddConduxAgentTraces("condux-conductor", AgentTelemetry.SourceName); // opt-in: the agent's own spans, to a project
 
 // Config is env-driven — no hardcoded credentials, even for dev (compose supplies them). Fail fast.
 var postgres = builder.Configuration.Require("CONDUX_POSTGRES");

@@ -32,7 +32,7 @@ x-object-store-env: &object-store-env
 
 services:
   caddy:
-    image: caddy:2.11.7-alpine
+    image: caddy:2.11.7-alpine@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
     restart: unless-stopped
     # Each binding is a variable for the reason the note above gives: concatenation means a later file
     # can only ADD a published port, never take one away, so a variable in the file that declares the
@@ -192,6 +192,9 @@ services:
       # The weekly summary worker runs here (ADR-0031); its digest CTA links to the public dashboard, same
       # absolute URL the control-plane uses (the dev base default in docker-compose.yml points at localhost).
       CONDUX_APP_BASE_URL: ${CONDUX_APP_BASE_URL:-https://app.condux.ai}
+      # A push monitor's URL, pinged while the drain loop turns without error (DrainHeartbeat). Empty is
+      # off. The URL carries the monitor's token, so it lives in .env.prod only.
+      CONDUX_CONSUMER_HEARTBEAT_URL: ${CONDUX_CONSUMER_HEARTBEAT_URL:-}
       <<: *object-store-env
       # The consumer only reads the bucket and handles untrusted events, so when .env.prod has a read key
       # it gets that key IN PLACE of the shared one, which can write and delete. Unset, it gets the shared

@@ -32,7 +32,7 @@ export function FacetsPanel({ events }: { events: ParsedEvent[] }) {
       ) : null}
 
       {facets.length > 0 ? (
-        <dl className="mt-3 grid gap-x-6 gap-y-3 text-xs sm:grid-cols-2">
+        <dl className="mt-3 space-y-3 text-xs">
           {facets.map((facet) => (
             <div key={facet.key}>
               <dt className="font-medium uppercase text-muted-foreground">{facet.key}</dt>

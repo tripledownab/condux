@@ -32,14 +32,12 @@ public sealed class OrphanObjectSweep(string connectionString, IObjectStoreClean
     private static readonly TimeSpan MinAge =
         TimeSpan.FromDays(Enum.GetValues<Tier>().Max(t => PlanCatalog.For(t).RetentionDays) + 14);
 
-    // Matched on the project id as well as the key: neither table indexes object_key alone, and both tables
-    // have an index that leads with project_id, so the planner has one to use for each lookup.
+    // Matched on the project id as well as the key: no artifact table indexes object_key alone, and each
+    // has an index that leads with project_id, which the planner uses through the view's branches.
     private const string FindOrphansSql = """
         SELECT k.object_key FROM unnest(@keys, @projects) AS k(object_key, project_id)
-        WHERE NOT EXISTS (SELECT 1 FROM sourcemap_artifacts s
-                          WHERE s.project_id = k.project_id AND s.object_key = k.object_key)
-          AND NOT EXISTS (SELECT 1 FROM debug_files d
-                          WHERE d.project_id = k.project_id AND d.object_key = k.object_key);
+        WHERE NOT EXISTS (SELECT 1 FROM uploaded_objects u
+                          WHERE u.project_id = k.project_id AND u.object_key = k.object_key);
         """;
 
     private const string QueueSql = """

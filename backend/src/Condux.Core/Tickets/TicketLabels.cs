@@ -19,9 +19,9 @@ public static class TicketLabels
     /// A label the caller adds must be on the tracker's live list. A label the project already had and the
     /// tracker no longer offers is dropped rather than refused: it was deleted or withdrawn on the tracker's
     /// side, and refusing it would refuse every later save, even unticking auto-create, with nothing to fix
-    /// but guessing which label went. Two labels from one group are refused, since a group lets an issue
-    /// carry one of its labels; Linear's schema says that of groups without a type, and refusing every pair
-    /// is the cautious reading until a typed group has been tried.
+    /// but guessing which label went. Two labels from one group are refused. That is right for a Linear
+    /// group in its default single-select mode, which refuses the pair itself, and stricter than needed for
+    /// one switched to multi-select, since the group's mode is not read yet.
     /// </summary>
     /// <param name="stored">The project's labels as saved. One the tracker no longer offers is dropped only
     /// when <paramref name="offeredIsComplete"/>; from a list cut short it is kept as saved, since a label past

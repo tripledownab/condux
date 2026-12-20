@@ -31,7 +31,8 @@ public static class TelemetryExtensions
             .ConfigureResource(resource => resource.AddService(serviceName))
             .WithTracing(tracing =>
             {
-                tracing.AddHttpClientInstrumentation();
+                // Every source of our own is named under "Condux.", so a new one is exported with no edit here.
+                tracing.AddHttpClientInstrumentation().AddSource("Condux.*");
                 configureTracing?.Invoke(tracing);
             })
             .WithMetrics(metrics =>

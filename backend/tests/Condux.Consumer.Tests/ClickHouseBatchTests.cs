@@ -28,7 +28,7 @@ public class ClickHouseBatchTests
         }
     }
 
-    private static (ClickHouseBatch Batch, RecordingHandler Handler) Build()
+    private static (ClickHouseBatch Batch, RecordingHandler Handler) Build(Action<Exception>? report = null)
     {
         var handler = new RecordingHandler();
         HttpClient Client() => new(handler, disposeHandler: false) { BaseAddress = new Uri("http://clickhouse") };
@@ -36,7 +36,9 @@ public class ClickHouseBatchTests
             new ClickHouseEventWriter(Client()),
             new ClickHouseIssueStatsWriter(Client()),
             new ClickHouseReleaseModuleWriter(Client()),
-            NullLogger.Instance);
+            new ClickHouseSessionWriter(Client()),
+            NullLogger.Instance,
+            report ?? (_ => { }));
         return (batch, handler);
     }
 
@@ -48,6 +50,9 @@ public class ClickHouseBatchTests
 
     private static ReleaseModuleRow Module() =>
         new("7", "1.4.2", "production", "npm", "lodash", "4.17.11", 1788436800, 90);
+
+    private static SessionUpdateRow Session() =>
+        new("7", "1.6.1", "production", 1788436800, 90, 1, 0, 0, 0, 0, "", "user", 0);
 
     private static EventRow EventRow() =>
         new("7", 1, "abc", 1788436800000, "error", "javascript", "production", "1.4.2",
@@ -64,13 +69,49 @@ public class ClickHouseBatchTests
         batch.AddStats(Stats());
         batch.AddEvent(EventRow());
         batch.AddReceived(Received());
+        batch.AddSessions([Session()]);
         batch.AddModules([Module()]);
 
         await batch.FlushAsync(CancellationToken.None);
 
         Assert.Equal(
-            ["condux.issue_stats_1h", "condux.events", "condux.issue_received_1h", "condux.release_modules"],
+            ["condux.issue_stats_1h", "condux.events", "condux.issue_received_1h", "condux.session_updates",
+                "condux.release_modules"],
             handler.Inserted);
+    }
+
+    // Release health (ADR-0056) arrives in its own migration and is not the error pipeline: a session write
+    // that fails must not hold the drain, end the flush before the inventory, or keep its rows to retry on
+    // every pass while the table stays broken. It is reported once and its rows dropped.
+    [Fact]
+    public async Task A_failed_session_write_drops_its_rows_and_the_flush_carries_on()
+    {
+        var reported = new List<Exception>();
+        var (batch, handler) = Build(reported.Add);
+        handler.FailFor = "condux.session_updates";
+        batch.AddStats(Stats());
+        batch.AddSessions([Session()]);
+        batch.AddModules([Module()]);
+
+        await batch.FlushAsync(CancellationToken.None);
+
+        Assert.Equal(["condux.issue_stats_1h", "condux.session_updates", "condux.release_modules"],
+            handler.Inserted.Where(t => t != "condux.events" && t != "condux.issue_received_1h"));
+        Assert.Single(reported);
+        Assert.False(batch.HoldsIngestRows);
+        Assert.False(batch.ShouldFlush(idle: true));
+    }
+
+    [Fact]
+    public void A_full_session_buffer_flushes_without_any_event()
+    {
+        var (batch, _) = Build();
+        batch.AddSessions(Enumerable.Range(0, 99).Select(_ => Session()).ToList());
+        Assert.False(batch.ShouldFlush(idle: false));
+
+        batch.AddSessions([Session()]);
+
+        Assert.True(batch.ShouldFlush(idle: false));
     }
 
     /// <summary>

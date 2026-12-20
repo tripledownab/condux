@@ -6,8 +6,8 @@
  */
 
 export type AdminSpendRunsParams = {
-orgId?: number;
-kind?: string;
-days?: number;
-limit?: number;
+  orgId?: number;
+  kind?: string;
+  days?: number;
+  limit?: number;
 };

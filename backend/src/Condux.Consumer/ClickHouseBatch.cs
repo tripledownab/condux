@@ -17,7 +17,9 @@ public sealed class ClickHouseBatch(
     ClickHouseEventWriter eventWriter,
     ClickHouseIssueStatsWriter statsWriter,
     ClickHouseReleaseModuleWriter moduleWriter,
-    ILogger logger)
+    ClickHouseSessionWriter sessionWriter,
+    ILogger logger,
+    Action<Exception> report)
 {
     private const int BatchSize = 100;
 
@@ -37,6 +39,7 @@ public sealed class ClickHouseBatch(
     private readonly List<IssueStatsRow> stats = [];
     private readonly List<IssueReceivedRow> received = [];
     private readonly List<ReleaseModuleRow> modules = [];
+    private readonly List<SessionUpdateRow> sessions = [];
     private int sampledOut;
 
     public void AddStats(IssueStatsRow row) => stats.Add(row);
@@ -46,6 +49,8 @@ public sealed class ClickHouseBatch(
     public void AddEvent(EventRow row) => events.Add(row);
 
     public void AddModules(IReadOnlyList<ReleaseModuleRow> rows) => modules.AddRange(rows);
+
+    public void AddSessions(IReadOnlyList<SessionUpdateRow> rows) => sessions.AddRange(rows);
 
     /// <summary>An event whose raw payload the sampler shed. Counted only so the flush log is honest.</summary>
     public void CountSampledOut() => sampledOut++;
@@ -62,7 +67,12 @@ public sealed class ClickHouseBatch(
     /// </summary>
     public bool ShouldFlush(bool idle) =>
         stats.Count >= BatchSize
-        || (idle && (stats.Count > 0 || events.Count > 0 || received.Count > 0 || modules.Count > 0));
+        || sessions.Count >= BatchSize
+        || (idle && (stats.Count > 0 || events.Count > 0 || received.Count > 0 || sessions.Count > 0 || modules.Count > 0));
+
+    /// <summary>Whether stat or event rows are still unwritten, which after a failed flush means the
+    /// ingest pipeline's own tables failed rather than the two written after them.</summary>
+    public bool HoldsIngestRows => stats.Count > 0 || events.Count > 0;
 
     /// <summary>
     /// Write each buffer and clear it as soon as its own insert succeeds, so a failure in a later write
@@ -78,27 +88,65 @@ public sealed class ClickHouseBatch(
     /// actually depends on. That is not hypothetical: the table arrives in a migration, and a deploy
     /// that applied the code before the schema would have done exactly this. The receipt-time rollup
     /// goes after the events and before the inventory for the same reason: it feeds only the weekly
-    /// digest and arrived in a migration of its own, so it must not stall the stats or the events either.</para>
+    /// digest and arrived in a migration of its own, so it must not stall the stats or the events either.
+    /// Release-health rows (ADR-0056) go after it and before the inventory, for the same reason, and a
+    /// failure there is caught and drops them rather than ending the flush.</para>
     /// </summary>
     public async Task FlushAsync(CancellationToken cancellationToken)
     {
-        var (moduleCount, statsCount, receivedCount, eventCount, shed) =
-            (modules.Count, stats.Count, received.Count, events.Count, sampledOut);
+        var (moduleCount, statsCount, receivedCount, eventCount, sessionCount, shed) =
+            (modules.Count, stats.Count, received.Count, events.Count, sessions.Count, sampledOut);
 
-        await statsWriter.InsertAsync(stats, cancellationToken);
+        ReportIfSkipped("stat", await statsWriter.InsertAsync(stats, cancellationToken));
         stats.Clear();
-        await eventWriter.InsertAsync(events, cancellationToken);
+        ReportIfSkipped("event", await eventWriter.InsertAsync(events, cancellationToken));
         events.Clear();
-        await statsWriter.InsertReceivedAsync(received, cancellationToken);
+        ReportIfSkipped("receipt", await statsWriter.InsertReceivedAsync(received, cancellationToken));
         received.Clear();
-        await moduleWriter.InsertAsync(modules, cancellationToken);
+        await WriteSessionsAsync(cancellationToken);
+        ReportIfSkipped("module", await moduleWriter.InsertAsync(modules, cancellationToken));
         modules.Clear();
         sampledOut = 0;
 
         logger.LogInformation(
-            "flushed {Stats} stat rows + {Events} events + {Received} receipt rows + {Modules} module rows to ClickHouse (sampled out {Shed})",
-            statsCount, eventCount, receivedCount, moduleCount, shed);
+            "flushed {Stats} stat rows + {Events} events + {Received} receipt rows + {Sessions} session rows + {Modules} module rows to ClickHouse (sampled out {Shed})",
+            statsCount, eventCount, receivedCount, sessionCount, moduleCount, shed);
     }
+
+    // Release health is counters, not the error pipeline, so a session write that fails drops the rows it
+    // held rather than keeping them for the next flush. Kept, they would make every pass retry once the
+    // buffer reached a batch, reporting each time, and grow without limit while the table stayed broken.
+    private async Task WriteSessionsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            ReportIfSkipped("session", await sessionWriter.InsertAsync(sessions, cancellationToken));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "ClickHouse session write failed; dropped {Count} session row(s)", sessions.Count);
+            report(ex);
+        }
+        sessions.Clear();
+    }
+
+    // ClickHouse stores a batch without the rows it cannot read (ClickHouseInsert), which is what keeps
+    // one such row from stalling every later flush. Every row here is one this code serialized, so a
+    // skipped row is a fault of ours and a lost row, and each one ClickHouse reports is reported as a
+    // fault, as a failed flush was: a deploy that made every row unreadable would otherwise store
+    // nothing behind a single log line.
+    private void ReportIfSkipped(string kind, int? skipped)
+    {
+        if (skipped is > 0)
+        {
+            logger.LogError("ClickHouse skipped {Skipped} {Kind} row(s) it could not read", skipped, kind);
+            report(new RowsSkippedException(kind, skipped.Value));
+        }
+    }
+
+    /// <summary>A flush whose insert ClickHouse stored without some of its rows.</summary>
+    public sealed class RowsSkippedException(string kind, int skipped)
+        : Exception($"ClickHouse skipped {skipped} {kind} row(s) it could not read");
 
     /// <summary>
     /// Write whatever is still buffered, for a caller that is shutting down.

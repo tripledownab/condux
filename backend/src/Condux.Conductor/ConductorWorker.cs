@@ -1,9 +1,9 @@
 using System.Text.Json;
 using Condux.Core.FixEngine;
+using Condux.Messaging;
 using Condux.Storage.Postgres;
 using Condux.Telemetry;
 using Confluent.Kafka;
-using Confluent.Kafka.Admin;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -29,7 +29,7 @@ public sealed class ConductorWorker(
         var bootstrap = config["CONDUX_KAFKA_BOOTSTRAP"] ?? "localhost:9092";
         var topic = config["CONDUX_FIX_TOPIC"] ?? "fix-requests";
 
-        await EnsureTopicAsync(bootstrap, topic, stoppingToken);
+        await KafkaTopics.EnsureAsync(bootstrap, topic, logger, stoppingToken);
 
         using var consumer = new ConsumerBuilder<string, string>(
             ConsumerPolling.CreateConfig(bootstrap, "condux-conductor")).Build();
@@ -45,7 +45,7 @@ public sealed class ConductorWorker(
                 if (result?.Message?.Value is { } value && JsonSerializer.Deserialize<FixJob>(value) is { } job)
                 {
                     var suggestion = await ConsumerPolling.RunWhilePollingAsync(
-                        consumer, () => orchestrator.RunAsync(job, stoppingToken), TimeSpan.FromSeconds(1));
+                        consumer, () => orchestrator.RunAsync(job, stoppingToken), TimeSpan.FromSeconds(1), logger, stoppingToken);
                     if (suggestion is null)
                     {
                         logger.LogWarning(
@@ -98,33 +98,6 @@ public sealed class ConductorWorker(
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "project lookup for nudge failed issue={IssueId}", issueId);
-        }
-    }
-
-    // Create the topic up front (with retry until the broker is reachable) so the consumer never
-    // starts against a missing topic.
-    private async Task EnsureTopicAsync(string bootstrap, string topic, CancellationToken cancellationToken)
-    {
-        for (var attempt = 0; attempt < 15 && !cancellationToken.IsCancellationRequested; attempt++)
-        {
-            try
-            {
-                using var admin = new AdminClientBuilder(
-                    new AdminClientConfig { BootstrapServers = bootstrap }).Build();
-                await admin.CreateTopicsAsync(
-                    [new TopicSpecification { Name = topic, NumPartitions = 3, ReplicationFactor = 1 }]);
-                logger.LogInformation("created topic {Topic}", topic);
-                return;
-            }
-            catch (CreateTopicsException ex) when (ex.Results.All(r => r.Error.Code == ErrorCode.TopicAlreadyExists))
-            {
-                return; // already exists — fine
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning("ensure topic attempt {Attempt} failed: {Message}", attempt, ex.Message);
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
-            }
         }
     }
 }

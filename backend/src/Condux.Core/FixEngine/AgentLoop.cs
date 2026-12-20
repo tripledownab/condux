@@ -104,7 +104,10 @@ public sealed class AgentLoop(
         throw new FixFailedException(FixFailureReason.NoUsableFix, $"Agent did not finish within {limits.MaxSteps} steps.");
     }
 
-    private async Task<AgentToolResult> ExecuteAsync(AgentToolCall call, CancellationToken cancellationToken)
+    private Task<AgentToolResult> ExecuteAsync(AgentToolCall call, CancellationToken cancellationToken) =>
+        AgentTelemetry.InToolCallAsync(call.Name, () => RunToolAsync(call, cancellationToken), cancellationToken);
+
+    private async Task<AgentToolResult> RunToolAsync(AgentToolCall call, CancellationToken cancellationToken)
     {
         try
         {

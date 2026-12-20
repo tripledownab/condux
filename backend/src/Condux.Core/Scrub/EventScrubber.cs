@@ -70,7 +70,42 @@ public static class EventScrubber
             Headers = ScrubMap(e.Request.Headers),
         },
         Contexts = ScrubMap(e.Contexts),
+        ContextDetails = e.ContextDetails.ToDictionary(context => context.Key, context => ScrubContext(context)),
     };
+
+    // A context's members are keyed by their dotted path ("headers.Authorization"), so a member is redacted
+    // when any step of its path, or the context's own name, is a sensitive key; its text is scrubbed
+    // otherwise. The device's name is not kept: sentry-dart sets it to the host name, which names a
+    // machine and nothing about the error.
+    private static IReadOnlyDictionary<string, string> ScrubContext(
+        KeyValuePair<string, IReadOnlyDictionary<string, string>> context)
+    {
+        var result = new Dictionary<string, string>(context.Value.Count);
+        foreach (var (key, value) in context.Value)
+        {
+            if (context.Key == "device" && key == "name")
+            {
+                continue;
+            }
+            result[key] = Scrubber.IsSensitiveKey(context.Key) || IsSensitivePath(key)
+                ? Scrubber.Redacted
+                : Scrubber.ScrubString(value);
+        }
+        return result;
+    }
+
+    // Each step of the path, and its last few steps joined, since an SDK's own key may hold a dot
+    // ("client.address" inside a span's data reads as the path data, client, address). Only the last few:
+    // the sender chooses how many dots a key holds, and every tail would cost the square of that.
+    private const int JoinedTailSteps = 4;
+
+    private static bool IsSensitivePath(string path)
+    {
+        var steps = path.Split('.');
+        var tails = Enumerable.Range(Math.Max(0, steps.Length - JoinedTailSteps), Math.Min(steps.Length, JoinedTailSteps));
+        return steps.Any(Scrubber.IsSensitiveKey)
+            || tails.Any(i => Scrubber.IsSensitiveKey(string.Join('.', steps[i..])));
+    }
 
     private static ExceptionValue ScrubException(ExceptionValue x) =>
         x with

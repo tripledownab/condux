@@ -25,6 +25,12 @@ public enum ParseOutcome
 /// </summary>
 public readonly record struct ParseResult(ParseOutcome Outcome, Event? Event, long SentAtUnixMs = 0)
 {
+    private readonly IReadOnlyList<SessionItem>? sessions;
+
+    /// <summary>The envelope's release-health items, whatever became of its event. Only an envelope has
+    /// them; a <c>/store/</c> payload never does.</summary>
+    public IReadOnlyList<SessionItem> Sessions { get => sessions ?? []; init => sessions = value; }
+
     public static ParseResult Parsed(Event parsed) => new(ParseOutcome.Parsed, parsed);
 
     public static ParseResult NoEvent { get; } = new(ParseOutcome.NoEvent, null);

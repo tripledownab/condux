@@ -5,7 +5,7 @@
 #   docker build -f deploy/migrations.Dockerfile -t ghcr.io/condux/migrations:<tag> .
 #
 # Base on the ClickHouse image (ships clickhouse-client for multi-statement files) and add psql.
-FROM clickhouse/clickhouse-server:24.8.14.39
+FROM clickhouse/clickhouse-server:24.8.14.39@sha256:1ffa82edee000a42c09313bd9f1293d94c570aee74babc1b3ca9983a35fa597b
 RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client ca-certificates \
     && rm -rf /var/lib/apt/lists/*

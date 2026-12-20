@@ -783,7 +783,7 @@ public sealed class NativeSymbolicationApiTest : IClassFixture<PostgresFixture>,
             new Condux.Storage.SourceMaps.FrameSymbolicator(
                 new SourceMapArtifactRepository(_pg.ConnectionString), new HangingMapStore()),
             app.Services.GetRequiredService<NativeSymbolicator>(),
-            app.Services.GetRequiredService<Condux.Storage.DebugFiles.DartTypeNames>(), recorder.Metrics,
+            app.Services.GetRequiredService<Condux.Storage.DebugFiles.DartTypeNames>(), proguard: null, recorder.Metrics,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Condux.Storage.SourceMaps.EventSymbolication>.Instance);
 
         await symbolication.SymbolicateAsync(project, crash).WaitAsync(TimeSpan.FromSeconds(60));

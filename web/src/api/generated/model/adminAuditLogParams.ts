@@ -6,6 +6,6 @@
  */
 
 export type AdminAuditLogParams = {
-orgId?: number;
-limit?: number;
+  orgId?: number;
+  limit?: number;
 };

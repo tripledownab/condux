@@ -25,8 +25,9 @@ public sealed class ClickHouseTimezoneTest(ClickHouseTimezoneTest.OffsetServer c
 
     private const string ServerTimezone = "Asia/Kolkata";
 
-    // 2026-10-03 00:00:00 UTC, which is 05:30 on the server's clock.
-    private static readonly DateTimeOffset Instant = DateTimeOffset.FromUnixTimeSeconds(1790985600);
+    // A UTC midnight a week back, which is 05:30 on the server's clock. Relative to now rather than a
+    // fixed day: every table here expires a row by its own time, so a fixed day stops being written.
+    private static readonly DateTimeOffset Instant = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero).AddDays(-7);
 
     /// <summary>Without this the rest would pass against a UTC server and prove nothing.</summary>
     [Fact]
@@ -45,7 +46,7 @@ public sealed class ClickHouseTimezoneTest(ClickHouseTimezoneTest.OffsetServer c
             (await ch.QueryAsync("SELECT toUnixTimestamp64Milli(timestamp) FROM condux.events WHERE project_id = 'tz-events'")).Trim());
         // The issue page shows this text as it comes, so it must be the UTC wall clock.
         var stored = Assert.Single(await new ClickHouseEventReader(http).RecentByIssueAsync("tz-events", 1UL));
-        Assert.Equal("2026-10-03 00:00:00.123", stored.Timestamp);
+        Assert.Equal(Instant.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " 00:00:00.123", stored.Timestamp);
     }
 
     /// <summary>

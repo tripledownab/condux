@@ -46,7 +46,7 @@ public sealed class ReleaseModuleFlowTest(ClickHouseFixture ch) : IClassFixture<
         using var http = Client();
         var rows = ReleaseModules.Collect(e).Modules
             .Select(module => ClickHouseReleaseModuleWriter.ToRow(
-                projectId, e.Release!, e.Environment, module, seenAt, 90))
+                projectId, e.Release!, e.Environment, module, seenAt, ClickHouseFixture.FixedDateRetentionDays))
             .ToList();
         await new ClickHouseReleaseModuleWriter(http).InsertAsync(rows);
     }

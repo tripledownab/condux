@@ -112,6 +112,7 @@ import type {
   ListIssuesParams,
   ListLlmModelsRequest,
   ListProjectFixesParams,
+  ListReleaseHealthParams,
   LlmConfigResponse,
   LlmModelsResponse,
   MappingSuggestions,
@@ -131,12 +132,15 @@ import type {
   OrgMembershipResponse,
   PasswordConfirmation,
   PlatformStatsResponse,
+  ProguardMappingResponse,
   ProjectRecord,
+  ProjectSummary,
   ProvisionProjectResponse,
   RecordReleaseRequest,
   RecordReleaseViaTokenRequest,
   RecoveryCodesResponse,
   Release,
+  ReleaseHealthResponse,
   ReleaseTokenResponse,
   RepoLink,
   RequestFixRequest,
@@ -165,6 +169,7 @@ import type {
   UpdateWeeklySummaryRequest,
   UpdateWeeklySummarySubscriptionRequest,
   UploadDartSymbolMapParams,
+  UploadProguardMappingParams,
   UploadSourceMapParams,
   VerifySsoDomainResponse,
   WeeklySummarySettingsResponse,
@@ -176,6 +181,26 @@ import { conduxFetch } from '../fetcher';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -302,7 +327,6 @@ export function useListIssues<TData = Awaited<ReturnType<typeof listIssues>>, TE
     params?: ListIssuesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssues>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListIssues<TData = Awaited<ReturnType<typeof listIssues>>, TError = ErrorResponse>(
  projectId: number,
     params?: ListIssuesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssues>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -424,7 +448,6 @@ export function useListIssueCounts<TData = Awaited<ReturnType<typeof listIssueCo
     params?: ListIssueCountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssueCounts>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListIssueCounts<TData = Awaited<ReturnType<typeof listIssueCounts>>, TError = unknown>(
  projectId: number,
     params?: ListIssueCountsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssueCounts>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -532,7 +555,6 @@ export function useNewIssueCount<TData = Awaited<ReturnType<typeof newIssueCount
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof newIssueCount>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useNewIssueCount<TData = Awaited<ReturnType<typeof newIssueCount>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof newIssueCount>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -733,7 +755,6 @@ export function useGetIssue<TData = Awaited<ReturnType<typeof getIssue>>, TError
     issueId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIssue>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetIssue<TData = Awaited<ReturnType<typeof getIssue>>, TError = void>(
  projectId: number,
     issueId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIssue>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -790,25 +811,11 @@ export const updateIssueStatus = async (projectId: number,
     issueId: string,
     updateIssueStatusRequest: UpdateIssueStatusRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateIssueStatusResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateIssueStatusResponse>(getUpdateIssueStatusUrl(projectId,issueId),
+  return conduxFetch<updateIssueStatusResponse>(getUpdateIssueStatusUrl(projectId,issueId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateIssueStatusRequest)
   }
 );}
@@ -983,7 +990,6 @@ export function useListIssueEvents<TData = Awaited<ReturnType<typeof listIssueEv
     params?: ListIssueEventsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssueEvents>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListIssueEvents<TData = Awaited<ReturnType<typeof listIssueEvents>>, TError = ErrorResponse | void>(
  projectId: number,
     issueId: string,
@@ -1041,25 +1047,11 @@ export const assignIssue = async (projectId: number,
     issueId: string,
     assignIssueRequest: AssignIssueRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<assignIssueResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<assignIssueResponse>(getAssignIssueUrl(projectId,issueId),
+  return conduxFetch<assignIssueResponse>(getAssignIssueUrl(projectId,issueId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(assignIssueRequest)
   }
 );}
@@ -1234,7 +1226,6 @@ export function useGetIssueStats<TData = Awaited<ReturnType<typeof getIssueStats
     params?: GetIssueStatsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIssueStats>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetIssueStats<TData = Awaited<ReturnType<typeof getIssueStats>>, TError = ErrorResponse | void>(
  projectId: number,
     issueId: string,
@@ -1343,13 +1334,140 @@ export function useListIssueSparklines<TData = Awaited<ReturnType<typeof listIss
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssueSparklines>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListIssueSparklines<TData = Awaited<ReturnType<typeof listIssueSparklines>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssueSparklines>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListIssueSparklinesQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type listReleaseHealthResponse200 = {
+  data: ReleaseHealthResponse
+  status: 200
+}
+
+export type listReleaseHealthResponse400 = {
+  data: ErrorResponse
+  status: 400
+}
+
+export type listReleaseHealthResponseSuccess = (listReleaseHealthResponse200) & {
+  headers: Headers;
+};
+export type listReleaseHealthResponseError = (listReleaseHealthResponse400) & {
+  headers: Headers;
+};
+
+export type listReleaseHealthResponse = (listReleaseHealthResponseSuccess | listReleaseHealthResponseError)
+
+export const getListReleaseHealthUrl = (projectId: number,
+    params?: ListReleaseHealthParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/projects/${projectId}/release-health?${stringifiedParams}` : `/api/projects/${projectId}/release-health`
+}
+
+export const listReleaseHealth = async (projectId: number,
+    params?: ListReleaseHealthParams, options?: Parameters<typeof conduxFetch>[1]): Promise<listReleaseHealthResponse> => {
+
+  return conduxFetch<listReleaseHealthResponse>(getListReleaseHealthUrl(projectId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListReleaseHealthQueryKey = (projectId: number,
+    params?: ListReleaseHealthParams,) => {
+    return [
+    `/api/projects/${projectId}/release-health`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListReleaseHealthQueryOptions = <TData = Awaited<ReturnType<typeof listReleaseHealth>>, TError = ErrorResponse>(projectId: number,
+    params?: ListReleaseHealthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleaseHealth>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListReleaseHealthQueryKey(projectId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listReleaseHealth>>> = ({ signal }) => listReleaseHealth(projectId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listReleaseHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListReleaseHealthQueryResult = NonNullable<Awaited<ReturnType<typeof listReleaseHealth>>>
+export type ListReleaseHealthQueryError = ErrorResponse
+
+
+export function useListReleaseHealth<TData = Awaited<ReturnType<typeof listReleaseHealth>>, TError = ErrorResponse>(
+ projectId: number,
+    params: undefined |  ListReleaseHealthParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleaseHealth>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listReleaseHealth>>,
+          TError,
+          Awaited<ReturnType<typeof listReleaseHealth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListReleaseHealth<TData = Awaited<ReturnType<typeof listReleaseHealth>>, TError = ErrorResponse>(
+ projectId: number,
+    params?: ListReleaseHealthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleaseHealth>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listReleaseHealth>>,
+          TError,
+          Awaited<ReturnType<typeof listReleaseHealth>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListReleaseHealth<TData = Awaited<ReturnType<typeof listReleaseHealth>>, TError = ErrorResponse>(
+ projectId: number,
+    params?: ListReleaseHealthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleaseHealth>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListReleaseHealth<TData = Awaited<ReturnType<typeof listReleaseHealth>>, TError = ErrorResponse>(
+ projectId: number,
+    params?: ListReleaseHealthParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleaseHealth>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListReleaseHealthQueryOptions(projectId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -1450,7 +1568,6 @@ export function useListSavedViews<TData = Awaited<ReturnType<typeof listSavedVie
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSavedViews>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListSavedViews<TData = Awaited<ReturnType<typeof listSavedViews>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSavedViews>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -1499,25 +1616,11 @@ export const getCreateSavedViewUrl = (projectId: number,) => {
 export const createSavedView = async (projectId: number,
     savedViewRequest: SavedViewRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createSavedViewResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createSavedViewResponse>(getCreateSavedViewUrl(projectId),
+  return conduxFetch<createSavedViewResponse>(getCreateSavedViewUrl(projectId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(savedViewRequest)
   }
 );}
@@ -1608,25 +1711,11 @@ export const updateSavedView = async (projectId: number,
     viewId: number,
     savedViewRequest: SavedViewRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateSavedViewResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateSavedViewResponse>(getUpdateSavedViewUrl(projectId,viewId),
+  return conduxFetch<updateSavedViewResponse>(getUpdateSavedViewUrl(projectId,viewId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(savedViewRequest)
   }
 );}
@@ -1871,7 +1960,6 @@ export function useListIssueNotes<TData = Awaited<ReturnType<typeof listIssueNot
     issueId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssueNotes>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListIssueNotes<TData = Awaited<ReturnType<typeof listIssueNotes>>, TError = void>(
  projectId: number,
     issueId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listIssueNotes>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -1928,25 +2016,11 @@ export const createIssueNote = async (projectId: number,
     issueId: string,
     createNoteRequest: CreateNoteRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createIssueNoteResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createIssueNoteResponse>(getCreateIssueNoteUrl(projectId,issueId),
+  return conduxFetch<createIssueNoteResponse>(getCreateIssueNoteUrl(projectId,issueId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createNoteRequest)
   }
 );}
@@ -2179,7 +2253,6 @@ export function useListMyOrgs<TData = Awaited<ReturnType<typeof listMyOrgs>>, TE
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMyOrgs>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListMyOrgs<TData = Awaited<ReturnType<typeof listMyOrgs>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMyOrgs>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -2232,25 +2305,11 @@ export const getCreateOrgUrl = () => {
 
 export const createOrg = async (createOrgRequest: CreateOrgRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createOrgResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createOrgResponse>(getCreateOrgUrl(),
+  return conduxFetch<createOrgResponse>(getCreateOrgUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createOrgRequest)
   }
 );}
@@ -2399,7 +2458,6 @@ export function useGetOrg<TData = Awaited<ReturnType<typeof getOrg>>, TError = v
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrg>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetOrg<TData = Awaited<ReturnType<typeof getOrg>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getOrg>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -2458,25 +2516,11 @@ export const getUpdateOrgUrl = (orgId: number,) => {
 export const updateOrg = async (orgId: number,
     updateOrgRequest: UpdateOrgRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateOrgResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateOrgResponse>(getUpdateOrgUrl(orgId),
+  return conduxFetch<updateOrgResponse>(getUpdateOrgUrl(orgId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateOrgRequest)
   }
 );}
@@ -2618,7 +2662,6 @@ export function useAiFixUsage<TData = Awaited<ReturnType<typeof aiFixUsage>>, TE
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof aiFixUsage>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAiFixUsage<TData = Awaited<ReturnType<typeof aiFixUsage>>, TError = unknown>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof aiFixUsage>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -2660,25 +2703,11 @@ export const getCreateProjectUrl = (orgId: number,) => {
 export const createProject = async (orgId: number,
     createProjectRequest: CreateProjectRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createProjectResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createProjectResponse>(getCreateProjectUrl(orgId),
+  return conduxFetch<createProjectResponse>(getCreateProjectUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createProjectRequest)
   }
 );}
@@ -2820,13 +2849,118 @@ export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListProjects<TData = Awaited<ReturnType<typeof listProjects>>, TError = unknown>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjects>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListProjectsQueryOptions(orgId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type listProjectSummariesResponse200 = {
+  data: ProjectSummary[]
+  status: 200
+}
+
+export type listProjectSummariesResponseSuccess = (listProjectSummariesResponse200) & {
+  headers: Headers;
+};
+;
+
+export type listProjectSummariesResponse = (listProjectSummariesResponseSuccess)
+
+export const getListProjectSummariesUrl = (orgId: number,) => {
+
+
+
+
+  return `/api/orgs/${orgId}/projects/summaries`
+}
+
+export const listProjectSummaries = async (orgId: number, options?: Parameters<typeof conduxFetch>[1]): Promise<listProjectSummariesResponse> => {
+
+  return conduxFetch<listProjectSummariesResponse>(getListProjectSummariesUrl(orgId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListProjectSummariesQueryKey = (orgId: number,) => {
+    return [
+    `/api/orgs/${orgId}/projects/summaries`
+    ] as const;
+    }
+
+
+export const getListProjectSummariesQueryOptions = <TData = Awaited<ReturnType<typeof listProjectSummaries>>, TError = unknown>(orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectSummaries>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListProjectSummariesQueryKey(orgId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listProjectSummaries>>> = ({ signal }) => listProjectSummaries(orgId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: orgId !== null && orgId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listProjectSummaries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListProjectSummariesQueryResult = NonNullable<Awaited<ReturnType<typeof listProjectSummaries>>>
+export type ListProjectSummariesQueryError = unknown
+
+
+export function useListProjectSummaries<TData = Awaited<ReturnType<typeof listProjectSummaries>>, TError = unknown>(
+ orgId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectSummaries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProjectSummaries>>,
+          TError,
+          Awaited<ReturnType<typeof listProjectSummaries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListProjectSummaries<TData = Awaited<ReturnType<typeof listProjectSummaries>>, TError = unknown>(
+ orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectSummaries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listProjectSummaries>>,
+          TError,
+          Awaited<ReturnType<typeof listProjectSummaries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListProjectSummaries<TData = Awaited<ReturnType<typeof listProjectSummaries>>, TError = unknown>(
+ orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectSummaries>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListProjectSummaries<TData = Awaited<ReturnType<typeof listProjectSummaries>>, TError = unknown>(
+ orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectSummaries>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListProjectSummariesQueryOptions(orgId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -2934,7 +3068,6 @@ export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TE
  projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetProject<TData = Awaited<ReturnType<typeof getProject>>, TError = void>(
  projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProject>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -2988,25 +3121,11 @@ export const getUpdateProjectUrl = (projectId: string,) => {
 export const updateProject = async (projectId: string,
     updateProjectRequest: UpdateProjectRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateProjectResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateProjectResponse>(getUpdateProjectUrl(projectId),
+  return conduxFetch<updateProjectResponse>(getUpdateProjectUrl(projectId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateProjectRequest)
   }
 );}
@@ -3235,7 +3354,6 @@ export function useListKeys<TData = Awaited<ReturnType<typeof listKeys>>, TError
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listKeys>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListKeys<TData = Awaited<ReturnType<typeof listKeys>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listKeys>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -3289,25 +3407,11 @@ export const getCreateKeyUrl = (projectId: number,) => {
 export const createKey = async (projectId: number,
     nullCreateKeyRequest?: null | CreateKeyRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createKeyResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createKeyResponse>(getCreateKeyUrl(projectId),
+  return conduxFetch<createKeyResponse>(getCreateKeyUrl(projectId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(nullCreateKeyRequest)
   }
 );}
@@ -3398,25 +3502,11 @@ export const updateKey = async (projectId: number,
     keyId: number,
     updateKeyRequest: UpdateKeyRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateKeyResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateKeyResponse>(getUpdateKeyUrl(projectId,keyId),
+  return conduxFetch<updateKeyResponse>(getUpdateKeyUrl(projectId,keyId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateKeyRequest)
   }
 );}
@@ -3594,25 +3684,11 @@ export const getLinkRepoUrl = (projectId: number,) => {
 export const linkRepo = async (projectId: number,
     linkRepoRequest: LinkRepoRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<linkRepoResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<linkRepoResponse>(getLinkRepoUrl(projectId),
+  return conduxFetch<linkRepoResponse>(getLinkRepoUrl(projectId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(linkRepoRequest)
   }
 );}
@@ -3754,7 +3830,6 @@ export function useListRepos<TData = Awaited<ReturnType<typeof listRepos>>, TErr
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRepos>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListRepos<TData = Awaited<ReturnType<typeof listRepos>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRepos>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -3810,25 +3885,11 @@ export const updateRepo = async (projectId: number,
     repoId: string,
     updateRepoRequest: UpdateRepoRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateRepoResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateRepoResponse>(getUpdateRepoUrl(projectId,repoId),
+  return conduxFetch<updateRepoResponse>(getUpdateRepoUrl(projectId,repoId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateRepoRequest)
   }
 );}
@@ -4003,25 +4064,11 @@ export const addCodeMapping = async (projectId: number,
     repoId: string,
     codeMappingRequest: CodeMappingRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<addCodeMappingResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<addCodeMappingResponse>(getAddCodeMappingUrl(projectId,repoId),
+  return conduxFetch<addCodeMappingResponse>(getAddCodeMappingUrl(projectId,repoId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(codeMappingRequest)
   }
 );}
@@ -4177,7 +4224,6 @@ export function useListCodeMappings<TData = Awaited<ReturnType<typeof listCodeMa
     repoId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCodeMappings>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListCodeMappings<TData = Awaited<ReturnType<typeof listCodeMappings>>, TError = void>(
  projectId: number,
     repoId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCodeMappings>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -4323,25 +4369,11 @@ export const getRecordReleaseUrl = (projectId: number,) => {
 export const recordRelease = async (projectId: number,
     recordReleaseRequest: RecordReleaseRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<recordReleaseResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<recordReleaseResponse>(getRecordReleaseUrl(projectId),
+  return conduxFetch<recordReleaseResponse>(getRecordReleaseUrl(projectId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(recordReleaseRequest)
   }
 );}
@@ -4483,7 +4515,6 @@ export function useListReleases<TData = Awaited<ReturnType<typeof listReleases>>
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleases>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListReleases<TData = Awaited<ReturnType<typeof listReleases>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleases>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -4604,7 +4635,6 @@ export function useSuggestedMappings<TData = Awaited<ReturnType<typeof suggested
     repoId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof suggestedMappings>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useSuggestedMappings<TData = Awaited<ReturnType<typeof suggestedMappings>>, TError = void>(
  projectId: number,
     repoId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof suggestedMappings>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -4647,25 +4677,11 @@ export const getCreateReleaseTokenUrl = (projectId: number,) => {
 export const createReleaseToken = async (projectId: number,
     createReleaseTokenRequest: CreateReleaseTokenRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createReleaseTokenResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createReleaseTokenResponse>(getCreateReleaseTokenUrl(projectId),
+  return conduxFetch<createReleaseTokenResponse>(getCreateReleaseTokenUrl(projectId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createReleaseTokenRequest)
   }
 );}
@@ -4807,7 +4823,6 @@ export function useListReleaseTokens<TData = Awaited<ReturnType<typeof listRelea
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleaseTokens>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListReleaseTokens<TData = Awaited<ReturnType<typeof listReleaseTokens>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReleaseTokens>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -4944,25 +4959,11 @@ export const getRecordReleaseViaTokenUrl = () => {
 
 export const recordReleaseViaToken = async (recordReleaseViaTokenRequest: RecordReleaseViaTokenRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<recordReleaseViaTokenResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<recordReleaseViaTokenResponse>(getRecordReleaseViaTokenUrl(),
+  return conduxFetch<recordReleaseViaTokenResponse>(getRecordReleaseViaTokenUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(recordReleaseViaTokenRequest)
   }
 );}
@@ -5046,25 +5047,11 @@ export const getCreateMcpTokenUrl = (projectId: number,) => {
 export const createMcpToken = async (projectId: number,
     createMcpTokenRequest: CreateMcpTokenRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createMcpTokenResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createMcpTokenResponse>(getCreateMcpTokenUrl(projectId),
+  return conduxFetch<createMcpTokenResponse>(getCreateMcpTokenUrl(projectId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createMcpTokenRequest)
   }
 );}
@@ -5206,7 +5193,6 @@ export function useListMcpTokens<TData = Awaited<ReturnType<typeof listMcpTokens
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMcpTokens>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListMcpTokens<TData = Awaited<ReturnType<typeof listMcpTokens>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMcpTokens>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -5337,25 +5323,11 @@ export const getCreateRunnerTokenUrl = (orgId: number,) => {
 export const createRunnerToken = async (orgId: number,
     createRunnerTokenRequest: CreateRunnerTokenRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createRunnerTokenResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createRunnerTokenResponse>(getCreateRunnerTokenUrl(orgId),
+  return conduxFetch<createRunnerTokenResponse>(getCreateRunnerTokenUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createRunnerTokenRequest)
   }
 );}
@@ -5497,7 +5469,6 @@ export function useListRunnerTokens<TData = Awaited<ReturnType<typeof listRunner
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRunnerTokens>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListRunnerTokens<TData = Awaited<ReturnType<typeof listRunnerTokens>>, TError = unknown>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRunnerTokens>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -5895,6 +5866,105 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       return useMutation(getUploadDartSymbolMapMutationOptions(options), queryClient);
     }
 
+export type uploadProguardMappingResponse201 = {
+  data: ProguardMappingResponse
+  status: 201
+}
+
+export type uploadProguardMappingResponse400 = {
+  data: string
+  status: 400
+}
+
+export type uploadProguardMappingResponse404 = {
+  data: void
+  status: 404
+}
+
+export type uploadProguardMappingResponseSuccess = (uploadProguardMappingResponse201) & {
+  headers: Headers;
+};
+export type uploadProguardMappingResponseError = (uploadProguardMappingResponse400 | uploadProguardMappingResponse404) & {
+  headers: Headers;
+};
+
+export type uploadProguardMappingResponse = (uploadProguardMappingResponseSuccess | uploadProguardMappingResponseError)
+
+export const getUploadProguardMappingUrl = (params: UploadProguardMappingParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/proguard-mappings?${stringifiedParams}` : `/api/proguard-mappings`
+}
+
+export const uploadProguardMapping = async (params: UploadProguardMappingParams, options?: Parameters<typeof conduxFetch>[1]): Promise<uploadProguardMappingResponse> => {
+
+  return conduxFetch<uploadProguardMappingResponse>(getUploadProguardMappingUrl(params),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getUploadProguardMappingMutationKey = () => ['uploadProguardMapping'] as const;
+
+export const getUploadProguardMappingMutationOptions = <TError = string | void,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadProguardMapping>>, TError,UploadProguardMappingMutationVariables, TContext>, request?: SecondParameter<typeof conduxFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof uploadProguardMapping>>, TError,UploadProguardMappingMutationVariables, TContext> => {
+
+const mutationKey = getUploadProguardMappingMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof uploadProguardMapping>>, UploadProguardMappingMutationVariables> = (props) => {
+          const {params} = props ?? {};
+
+          return  uploadProguardMapping(params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UploadProguardMappingMutationResult = NonNullable<Awaited<ReturnType<typeof uploadProguardMapping>>>
+
+    export type UploadProguardMappingMutationError = string | void
+    export type UploadProguardMappingMutationVariables = {params: UploadProguardMappingParams}
+
+    export const useUploadProguardMapping = <TError = string | void,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadProguardMapping>>, TError,UploadProguardMappingMutationVariables, TContext>, request?: SecondParameter<typeof conduxFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof uploadProguardMapping>>,
+        TError,
+        UploadProguardMappingMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUploadProguardMappingMutationOptions(options), queryClient);
+    }
+
 export type requestFixResponse202 = {
   data: void
   status: 202
@@ -5932,25 +6002,11 @@ export const requestFix = async (projectId: number,
     issueId: string,
     requestFixRequest: RequestFixRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<requestFixResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<requestFixResponse>(getRequestFixUrl(projectId,issueId),
+  return conduxFetch<requestFixResponse>(getRequestFixUrl(projectId,issueId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(requestFixRequest)
   }
 );}
@@ -6106,7 +6162,6 @@ export function useListFixes<TData = Awaited<ReturnType<typeof listFixes>>, TErr
     issueId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFixes>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListFixes<TData = Awaited<ReturnType<typeof listFixes>>, TError = void>(
  projectId: number,
     issueId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFixes>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -6228,7 +6283,6 @@ export function useCveFindings<TData = Awaited<ReturnType<typeof cveFindings>>, 
     repoId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof cveFindings>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useCveFindings<TData = Awaited<ReturnType<typeof cveFindings>>, TError = void>(
  projectId: number,
     repoId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof cveFindings>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -6285,25 +6339,11 @@ export const startCveFix = async (projectId: number,
     repoId: string,
     startCveFixRequest: StartCveFixRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<startCveFixResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<startCveFixResponse>(getStartCveFixUrl(projectId,repoId),
+  return conduxFetch<startCveFixResponse>(getStartCveFixUrl(projectId,repoId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(startCveFixRequest)
   }
 );}
@@ -6459,7 +6499,6 @@ export function useListCveFixes<TData = Awaited<ReturnType<typeof listCveFixes>>
     repoId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCveFixes>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListCveFixes<TData = Awaited<ReturnType<typeof listCveFixes>>, TError = void>(
  projectId: number,
     repoId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCveFixes>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -6581,7 +6620,6 @@ export function useListProjectFixes<TData = Awaited<ReturnType<typeof listProjec
     params?: ListProjectFixesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectFixes>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListProjectFixes<TData = Awaited<ReturnType<typeof listProjectFixes>>, TError = unknown>(
  projectId: number,
     params?: ListProjectFixesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listProjectFixes>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -6689,7 +6727,6 @@ export function useUnviewedFixCount<TData = Awaited<ReturnType<typeof unviewedFi
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof unviewedFixCount>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useUnviewedFixCount<TData = Awaited<ReturnType<typeof unviewedFixCount>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof unviewedFixCount>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -6810,7 +6847,6 @@ export function useFixCostRollup<TData = Awaited<ReturnType<typeof fixCostRollup
     params?: FixCostRollupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof fixCostRollup>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useFixCostRollup<TData = Awaited<ReturnType<typeof fixCostRollup>>, TError = unknown>(
  projectId: number,
     params?: FixCostRollupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof fixCostRollup>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -6932,7 +6968,6 @@ export function useGetFix<TData = Awaited<ReturnType<typeof getFix>>, TError = v
     fixId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFix>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetFix<TData = Awaited<ReturnType<typeof getFix>>, TError = void>(
  projectId: number,
     fixId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFix>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -6984,25 +7019,11 @@ export const archiveFix = async (projectId: number,
     fixId: string,
     archiveFixRequest: ArchiveFixRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<archiveFixResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<archiveFixResponse>(getArchiveFixUrl(projectId,fixId),
+  return conduxFetch<archiveFixResponse>(getArchiveFixUrl(projectId,fixId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(archiveFixRequest)
   }
 );}
@@ -7423,7 +7444,6 @@ export function useGetLlmConfig<TData = Awaited<ReturnType<typeof getLlmConfig>>
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLlmConfig>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetLlmConfig<TData = Awaited<ReturnType<typeof getLlmConfig>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLlmConfig>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -7482,25 +7502,11 @@ export const getSetLlmConfigUrl = (orgId: number,) => {
 export const setLlmConfig = async (orgId: number,
     setLlmConfigRequest: SetLlmConfigRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<setLlmConfigResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<setLlmConfigResponse>(getSetLlmConfigUrl(orgId),
+  return conduxFetch<setLlmConfigResponse>(getSetLlmConfigUrl(orgId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setLlmConfigRequest)
   }
 );}
@@ -7681,25 +7687,11 @@ export const getListLlmModelsUrl = (orgId: number,) => {
 export const listLlmModels = async (orgId: number,
     listLlmModelsRequest: ListLlmModelsRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<listLlmModelsResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<listLlmModelsResponse>(getListLlmModelsUrl(orgId),
+  return conduxFetch<listLlmModelsResponse>(getListLlmModelsUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(listLlmModelsRequest)
   }
 );}
@@ -7841,7 +7833,6 @@ export function useListAlertRules<TData = Awaited<ReturnType<typeof listAlertRul
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlertRules>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListAlertRules<TData = Awaited<ReturnType<typeof listAlertRules>>, TError = unknown>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAlertRules>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -7890,25 +7881,11 @@ export const getCreateAlertRuleUrl = (projectId: number,) => {
 export const createAlertRule = async (projectId: number,
     createAlertRuleRequest: CreateAlertRuleRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createAlertRuleResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createAlertRuleResponse>(getCreateAlertRuleUrl(projectId),
+  return conduxFetch<createAlertRuleResponse>(getCreateAlertRuleUrl(projectId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createAlertRuleRequest)
   }
 );}
@@ -7999,25 +7976,11 @@ export const updateAlertRule = async (projectId: number,
     ruleId: string,
     updateAlertRuleRequest: UpdateAlertRuleRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateAlertRuleResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateAlertRuleResponse>(getUpdateAlertRuleUrl(projectId,ruleId),
+  return conduxFetch<updateAlertRuleResponse>(getUpdateAlertRuleUrl(projectId,ruleId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateAlertRuleRequest)
   }
 );}
@@ -8197,25 +8160,11 @@ export const addAlertChannel = async (projectId: number,
     ruleId: string,
     addAlertChannelRequest: AddAlertChannelRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<addAlertChannelResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<addAlertChannelResponse>(getAddAlertChannelUrl(projectId,ruleId),
+  return conduxFetch<addAlertChannelResponse>(getAddAlertChannelUrl(projectId,ruleId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(addAlertChannelRequest)
   }
 );}
@@ -8308,25 +8257,11 @@ export const updateAlertChannel = async (projectId: number,
     channelId: string,
     updateAlertChannelRequest: UpdateAlertChannelRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateAlertChannelResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateAlertChannelResponse>(getUpdateAlertChannelUrl(projectId,ruleId,channelId),
+  return conduxFetch<updateAlertChannelResponse>(getUpdateAlertChannelUrl(projectId,ruleId,channelId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateAlertChannelRequest)
   }
 );}
@@ -8650,7 +8585,6 @@ export function useListNotificationChannels<TData = Awaited<ReturnType<typeof li
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotificationChannels>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListNotificationChannels<TData = Awaited<ReturnType<typeof listNotificationChannels>>, TError = unknown>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listNotificationChannels>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -8699,25 +8633,11 @@ export const getAddNotificationChannelUrl = (orgId: number,) => {
 export const addNotificationChannel = async (orgId: number,
     addNotificationChannelRequest: AddNotificationChannelRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<addNotificationChannelResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<addNotificationChannelResponse>(getAddNotificationChannelUrl(orgId),
+  return conduxFetch<addNotificationChannelResponse>(getAddNotificationChannelUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(addNotificationChannelRequest)
   }
 );}
@@ -9044,7 +8964,6 @@ export function useGetWeeklySummarySettings<TData = Awaited<ReturnType<typeof ge
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWeeklySummarySettings>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetWeeklySummarySettings<TData = Awaited<ReturnType<typeof getWeeklySummarySettings>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWeeklySummarySettings>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -9098,25 +9017,11 @@ export const getUpdateWeeklySummarySettingsUrl = (orgId: number,) => {
 export const updateWeeklySummarySettings = async (orgId: number,
     updateWeeklySummaryRequest: UpdateWeeklySummaryRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateWeeklySummarySettingsResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateWeeklySummarySettingsResponse>(getUpdateWeeklySummarySettingsUrl(orgId),
+  return conduxFetch<updateWeeklySummarySettingsResponse>(getUpdateWeeklySummarySettingsUrl(orgId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateWeeklySummaryRequest)
   }
 );}
@@ -9350,7 +9255,6 @@ export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, 
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListMembers<TData = Awaited<ReturnType<typeof listMembers>>, TError = unknown>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMembers>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -9411,25 +9315,11 @@ export const updateMemberRole = async (orgId: number,
     userId: number,
     updateMemberRoleRequest: UpdateMemberRoleRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateMemberRoleResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateMemberRoleResponse>(getUpdateMemberRoleUrl(orgId,userId),
+  return conduxFetch<updateMemberRoleResponse>(getUpdateMemberRoleUrl(orgId,userId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateMemberRoleRequest)
   }
 );}
@@ -9607,25 +9497,11 @@ export const getCreateInviteUrl = (orgId: number,) => {
 export const createInvite = async (orgId: number,
     createInviteRequest: CreateInviteRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<createInviteResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<createInviteResponse>(getCreateInviteUrl(orgId),
+  return conduxFetch<createInviteResponse>(getCreateInviteUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createInviteRequest)
   }
 );}
@@ -9767,7 +9643,6 @@ export function useListInvites<TData = Awaited<ReturnType<typeof listInvites>>, 
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listInvites>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListInvites<TData = Awaited<ReturnType<typeof listInvites>>, TError = unknown>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listInvites>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -9909,25 +9784,11 @@ export const getAcceptInviteUrl = () => {
 
 export const acceptInvite = async (acceptInviteRequest: AcceptInviteRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<acceptInviteResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<acceptInviteResponse>(getAcceptInviteUrl(),
+  return conduxFetch<acceptInviteResponse>(getAcceptInviteUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(acceptInviteRequest)
   }
 );}
@@ -10015,25 +9876,11 @@ export const getSignupUrl = () => {
 
 export const signup = async (credentials: Credentials, options?: Parameters<typeof conduxFetch>[1]): Promise<signupResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<signupResponse>(getSignupUrl(),
+  return conduxFetch<signupResponse>(getSignupUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(credentials)
   }
 );}
@@ -10109,25 +9956,11 @@ export const getLoginUrl = () => {
 
 export const login = async (credentials: Credentials, options?: Parameters<typeof conduxFetch>[1]): Promise<loginResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<loginResponse>(getLoginUrl(),
+  return conduxFetch<loginResponse>(getLoginUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(credentials)
   }
 );}
@@ -10290,25 +10123,11 @@ export const getChangePasswordUrl = () => {
 
 export const changePassword = async (changePasswordRequest: ChangePasswordRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<changePasswordResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<changePasswordResponse>(getChangePasswordUrl(),
+  return conduxFetch<changePasswordResponse>(getChangePasswordUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(changePasswordRequest)
   }
 );}
@@ -10384,25 +10203,11 @@ export const getForgotPasswordUrl = () => {
 
 export const forgotPassword = async (forgotPasswordRequest: ForgotPasswordRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<forgotPasswordResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<forgotPasswordResponse>(getForgotPasswordUrl(),
+  return conduxFetch<forgotPasswordResponse>(getForgotPasswordUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(forgotPasswordRequest)
   }
 );}
@@ -10485,25 +10290,11 @@ export const getResetPasswordUrl = () => {
 
 export const resetPassword = async (resetPasswordRequest: ResetPasswordRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<resetPasswordResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<resetPasswordResponse>(getResetPasswordUrl(),
+  return conduxFetch<resetPasswordResponse>(getResetPasswordUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(resetPasswordRequest)
   }
 );}
@@ -10645,7 +10436,6 @@ export function useMe<TData = Awaited<ReturnType<typeof me>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof me>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useMe<TData = Awaited<ReturnType<typeof me>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof me>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -10686,25 +10476,11 @@ export const getUpdateWeeklySummarySubscriptionUrl = () => {
 
 export const updateWeeklySummarySubscription = async (updateWeeklySummarySubscriptionRequest: UpdateWeeklySummarySubscriptionRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<updateWeeklySummarySubscriptionResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<updateWeeklySummarySubscriptionResponse>(getUpdateWeeklySummarySubscriptionUrl(),
+  return conduxFetch<updateWeeklySummarySubscriptionResponse>(getUpdateWeeklySummarySubscriptionUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateWeeklySummarySubscriptionRequest)
   }
 );}
@@ -10846,7 +10622,6 @@ export function useMfaStatus<TData = Awaited<ReturnType<typeof mfaStatus>>, TErr
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mfaStatus>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useMfaStatus<TData = Awaited<ReturnType<typeof mfaStatus>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof mfaStatus>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -10899,25 +10674,11 @@ export const getEnrollMfaUrl = () => {
 
 export const enrollMfa = async (passwordConfirmation: PasswordConfirmation, options?: Parameters<typeof conduxFetch>[1]): Promise<enrollMfaResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<enrollMfaResponse>(getEnrollMfaUrl(),
+  return conduxFetch<enrollMfaResponse>(getEnrollMfaUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(passwordConfirmation)
   }
 );}
@@ -11000,25 +10761,11 @@ export const getConfirmMfaUrl = () => {
 
 export const confirmMfa = async (mfaConfirmation: MfaConfirmation, options?: Parameters<typeof conduxFetch>[1]): Promise<confirmMfaResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<confirmMfaResponse>(getConfirmMfaUrl(),
+  return conduxFetch<confirmMfaResponse>(getConfirmMfaUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mfaConfirmation)
   }
 );}
@@ -11101,25 +10848,11 @@ export const getRegenerateRecoveryCodesUrl = () => {
 
 export const regenerateRecoveryCodes = async (passwordConfirmation: PasswordConfirmation, options?: Parameters<typeof conduxFetch>[1]): Promise<regenerateRecoveryCodesResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<regenerateRecoveryCodesResponse>(getRegenerateRecoveryCodesUrl(),
+  return conduxFetch<regenerateRecoveryCodesResponse>(getRegenerateRecoveryCodesUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(passwordConfirmation)
   }
 );}
@@ -11195,25 +10928,11 @@ export const getDisableMfaUrl = () => {
 
 export const disableMfa = async (passwordConfirmation: PasswordConfirmation, options?: Parameters<typeof conduxFetch>[1]): Promise<disableMfaResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<disableMfaResponse>(getDisableMfaUrl(),
+  return conduxFetch<disableMfaResponse>(getDisableMfaUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(passwordConfirmation)
   }
 );}
@@ -11296,25 +11015,11 @@ export const getVerifyMfaUrl = () => {
 
 export const verifyMfa = async (mfaChallenge: MfaChallenge, options?: Parameters<typeof conduxFetch>[1]): Promise<verifyMfaResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<verifyMfaResponse>(getVerifyMfaUrl(),
+  return conduxFetch<verifyMfaResponse>(getVerifyMfaUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mfaChallenge)
   }
 );}
@@ -11536,7 +11241,6 @@ export function useAuthProviders<TData = Awaited<ReturnType<typeof authProviders
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authProviders>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAuthProviders<TData = Awaited<ReturnType<typeof authProviders>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof authProviders>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -11643,7 +11347,6 @@ export function useGoogleOAuthStart<TData = Awaited<ReturnType<typeof googleOAut
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof googleOAuthStart>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGoogleOAuthStart<TData = Awaited<ReturnType<typeof googleOAuthStart>>, TError = void>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof googleOAuthStart>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -11750,7 +11453,6 @@ export function useGoogleOAuthCallback<TData = Awaited<ReturnType<typeof googleO
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof googleOAuthCallback>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGoogleOAuthCallback<TData = Awaited<ReturnType<typeof googleOAuthCallback>>, TError = void>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof googleOAuthCallback>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -11864,7 +11566,6 @@ export function useSsoStart<TData = Awaited<ReturnType<typeof ssoStart>>, TError
  params?: SsoStartParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ssoStart>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useSsoStart<TData = Awaited<ReturnType<typeof ssoStart>>, TError = void>(
  params?: SsoStartParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ssoStart>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -11971,7 +11672,6 @@ export function useSsoCallback<TData = Awaited<ReturnType<typeof ssoCallback>>, 
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ssoCallback>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useSsoCallback<TData = Awaited<ReturnType<typeof ssoCallback>>, TError = void>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof ssoCallback>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -12085,7 +11785,6 @@ export function useGetSsoMetadata<TData = Awaited<ReturnType<typeof getSsoMetada
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSsoMetadata>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetSsoMetadata<TData = Awaited<ReturnType<typeof getSsoMetadata>>, TError = void>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSsoMetadata>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -12199,7 +11898,6 @@ export function useGetSsoConfig<TData = Awaited<ReturnType<typeof getSsoConfig>>
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSsoConfig>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetSsoConfig<TData = Awaited<ReturnType<typeof getSsoConfig>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSsoConfig>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -12258,25 +11956,11 @@ export const getSetSsoConfigUrl = (orgId: number,) => {
 export const setSsoConfig = async (orgId: number,
     setSsoConfigRequest: SetSsoConfigRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<setSsoConfigResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<setSsoConfigResponse>(getSetSsoConfigUrl(orgId),
+  return conduxFetch<setSsoConfigResponse>(getSetSsoConfigUrl(orgId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setSsoConfigRequest)
   }
 );}
@@ -12604,7 +12288,6 @@ export function useBillingStatus<TData = Awaited<ReturnType<typeof billingStatus
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof billingStatus>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useBillingStatus<TData = Awaited<ReturnType<typeof billingStatus>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof billingStatus>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -12658,25 +12341,11 @@ export const getBillingCheckoutUrl = (orgId: number,) => {
 export const billingCheckout = async (orgId: number,
     checkoutRequest: CheckoutRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<billingCheckoutResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<billingCheckoutResponse>(getBillingCheckoutUrl(orgId),
+  return conduxFetch<billingCheckoutResponse>(getBillingCheckoutUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(checkoutRequest)
   }
 );}
@@ -12997,7 +12666,6 @@ export function useAdminOverview<TData = Awaited<ReturnType<typeof adminOverview
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminOverview>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminOverview<TData = Awaited<ReturnType<typeof adminOverview>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminOverview>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -13104,7 +12772,6 @@ export function useAdminListOrgs<TData = Awaited<ReturnType<typeof adminListOrgs
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminListOrgs>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminListOrgs<TData = Awaited<ReturnType<typeof adminListOrgs>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminListOrgs>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -13211,7 +12878,6 @@ export function useAdminListUsers<TData = Awaited<ReturnType<typeof adminListUse
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminListUsers>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminListUsers<TData = Awaited<ReturnType<typeof adminListUsers>>, TError = unknown>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminListUsers>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -13325,7 +12991,6 @@ export function useAdminAuditLog<TData = Awaited<ReturnType<typeof adminAuditLog
  params?: AdminAuditLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAuditLog>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminAuditLog<TData = Awaited<ReturnType<typeof adminAuditLog>>, TError = unknown>(
  params?: AdminAuditLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminAuditLog>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -13439,7 +13104,6 @@ export function useAdminOrgDetail<TData = Awaited<ReturnType<typeof adminOrgDeta
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminOrgDetail>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminOrgDetail<TData = Awaited<ReturnType<typeof adminOrgDetail>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminOrgDetail>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -13498,25 +13162,11 @@ export const getAdminUpdateOrgUrl = (orgId: number,) => {
 export const adminUpdateOrg = async (orgId: number,
     adminUpdateOrgRequest: AdminUpdateOrgRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<adminUpdateOrgResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<adminUpdateOrgResponse>(getAdminUpdateOrgUrl(orgId),
+  return conduxFetch<adminUpdateOrgResponse>(getAdminUpdateOrgUrl(orgId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(adminUpdateOrgRequest)
   }
 );}
@@ -13658,7 +13308,6 @@ export function useAdminListOrgMembers<TData = Awaited<ReturnType<typeof adminLi
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminListOrgMembers>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminListOrgMembers<TData = Awaited<ReturnType<typeof adminListOrgMembers>>, TError = unknown>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminListOrgMembers>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -13719,25 +13368,11 @@ export const adminUpdateMemberRole = async (orgId: number,
     userId: number,
     updateMemberRoleRequest: UpdateMemberRoleRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<adminUpdateMemberRoleResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<adminUpdateMemberRoleResponse>(getAdminUpdateMemberRoleUrl(orgId,userId),
+  return conduxFetch<adminUpdateMemberRoleResponse>(getAdminUpdateMemberRoleUrl(orgId,userId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateMemberRoleRequest)
   }
 );}
@@ -13980,7 +13615,6 @@ export function useAdminBillingStatus<TData = Awaited<ReturnType<typeof adminBil
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminBillingStatus>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminBillingStatus<TData = Awaited<ReturnType<typeof adminBillingStatus>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminBillingStatus>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -14126,25 +13760,11 @@ export const getAdminBillingChangePlanUrl = (orgId: number,) => {
 export const adminBillingChangePlan = async (orgId: number,
     adminChangePlanRequest: AdminChangePlanRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<adminBillingChangePlanResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<adminBillingChangePlanResponse>(getAdminBillingChangePlanUrl(orgId),
+  return conduxFetch<adminBillingChangePlanResponse>(getAdminBillingChangePlanUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(adminChangePlanRequest)
   }
 );}
@@ -14385,7 +14005,6 @@ export function useAdminSpendRollup<TData = Awaited<ReturnType<typeof adminSpend
  params?: AdminSpendRollupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSpendRollup>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminSpendRollup<TData = Awaited<ReturnType<typeof adminSpendRollup>>, TError = unknown>(
  params?: AdminSpendRollupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSpendRollup>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -14506,7 +14125,6 @@ export function useAdminOrgSpend<TData = Awaited<ReturnType<typeof adminOrgSpend
     params?: AdminOrgSpendParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminOrgSpend>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminOrgSpend<TData = Awaited<ReturnType<typeof adminOrgSpend>>, TError = unknown>(
  orgId: number,
     params?: AdminOrgSpendParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminOrgSpend>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -14621,7 +14239,6 @@ export function useAdminSpendRuns<TData = Awaited<ReturnType<typeof adminSpendRu
  params?: AdminSpendRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSpendRuns>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useAdminSpendRuns<TData = Awaited<ReturnType<typeof adminSpendRuns>>, TError = unknown>(
  params?: AdminSpendRunsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof adminSpendRuns>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -14987,7 +14604,6 @@ export function useGithubSetup<TData = Awaited<ReturnType<typeof githubSetup>>, 
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubSetup>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGithubSetup<TData = Awaited<ReturnType<typeof githubSetup>>, TError = ErrorResponse | void>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubSetup>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -15101,7 +14717,6 @@ export function useListGithubInstallations<TData = Awaited<ReturnType<typeof lis
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGithubInstallations>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListGithubInstallations<TData = Awaited<ReturnType<typeof listGithubInstallations>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGithubInstallations>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -15302,7 +14917,6 @@ export function useGithubHealth<TData = Awaited<ReturnType<typeof githubHealth>>
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubHealth>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGithubHealth<TData = Awaited<ReturnType<typeof githubHealth>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubHealth>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -15416,7 +15030,6 @@ export function useListGithubRepositories<TData = Awaited<ReturnType<typeof list
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGithubRepositories>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListGithubRepositories<TData = Awaited<ReturnType<typeof listGithubRepositories>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGithubRepositories>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -15544,7 +15157,6 @@ export function useListGithubBranches<TData = Awaited<ReturnType<typeof listGith
     params: ListGithubBranchesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGithubBranches>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListGithubBranches<TData = Awaited<ReturnType<typeof listGithubBranches>>, TError = void>(
  orgId: number,
     params: ListGithubBranchesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listGithubBranches>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -15594,25 +15206,11 @@ export const getGithubConnectUrl = (orgId: number,) => {
 export const githubConnect = async (orgId: number,
     githubConnectRequest: GithubConnectRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<githubConnectResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<githubConnectResponse>(getGithubConnectUrl(orgId),
+  return conduxFetch<githubConnectResponse>(getGithubConnectUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(githubConnectRequest)
   }
 );}
@@ -15754,7 +15352,6 @@ export function useGithubOauthCallback<TData = Awaited<ReturnType<typeof githubO
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubOauthCallback>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGithubOauthCallback<TData = Awaited<ReturnType<typeof githubOauthCallback>>, TError = void>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubOauthCallback>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -15887,7 +15484,6 @@ export function useGithubSelection<TData = Awaited<ReturnType<typeof githubSelec
     params: GithubSelectionParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubSelection>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGithubSelection<TData = Awaited<ReturnType<typeof githubSelection>>, TError = ErrorResponse | void>(
  orgId: number,
     params: GithubSelectionParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof githubSelection>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
@@ -15947,25 +15543,11 @@ export const getGithubSelectUrl = (orgId: number,) => {
 export const githubSelect = async (orgId: number,
     githubSelectRequest: GithubSelectRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<githubSelectResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<githubSelectResponse>(getGithubSelectUrl(orgId),
+  return conduxFetch<githubSelectResponse>(getGithubSelectUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(githubSelectRequest)
   }
 );}
@@ -16049,25 +15631,11 @@ export const getLinearConnectUrl = (orgId: number,) => {
 export const linearConnect = async (orgId: number,
     linearConnectRequest: LinearConnectRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<linearConnectResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<linearConnectResponse>(getLinearConnectUrl(orgId),
+  return conduxFetch<linearConnectResponse>(getLinearConnectUrl(orgId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(linearConnectRequest)
   }
 );}
@@ -16209,7 +15777,6 @@ export function useLinearOauthCallback<TData = Awaited<ReturnType<typeof linearO
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof linearOauthCallback>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useLinearOauthCallback<TData = Awaited<ReturnType<typeof linearOauthCallback>>, TError = void>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof linearOauthCallback>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -16323,7 +15890,6 @@ export function useGetLinearConnection<TData = Awaited<ReturnType<typeof getLine
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinearConnection>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetLinearConnection<TData = Awaited<ReturnType<typeof getLinearConnection>>, TError = void>(
  orgId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinearConnection>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -16524,7 +16090,6 @@ export function useGetLinearProject<TData = Awaited<ReturnType<typeof getLinearP
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinearProject>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetLinearProject<TData = Awaited<ReturnType<typeof getLinearProject>>, TError = void>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLinearProject>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -16643,7 +16208,6 @@ export function useListLinearTeams<TData = Awaited<ReturnType<typeof listLinearT
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLinearTeams>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListLinearTeams<TData = Awaited<ReturnType<typeof listLinearTeams>>, TError = void | ErrorResponse>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLinearTeams>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -16762,7 +16326,6 @@ export function useListLinearLabels<TData = Awaited<ReturnType<typeof listLinear
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLinearLabels>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useListLinearLabels<TData = Awaited<ReturnType<typeof listLinearLabels>>, TError = void | ErrorResponse>(
  projectId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listLinearLabels>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
@@ -16821,25 +16384,11 @@ export const getSetLinearMappingUrl = (projectId: number,) => {
 export const setLinearMapping = async (projectId: number,
     setLinearMappingRequest: SetLinearMappingRequest, options?: Parameters<typeof conduxFetch>[1]): Promise<setLinearMappingResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return conduxFetch<setLinearMappingResponse>(getSetLinearMappingUrl(projectId),
+  return conduxFetch<setLinearMappingResponse>(getSetLinearMappingUrl(projectId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(setLinearMappingRequest)
   }
 );}
@@ -17087,7 +16636,6 @@ export function useGetIssueTicket<TData = Awaited<ReturnType<typeof getIssueTick
     issueId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIssueTicket>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-
 export function useGetIssueTicket<TData = Awaited<ReturnType<typeof getIssueTicket>>, TError = void>(
  projectId: number,
     issueId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getIssueTicket>>, TError, TData>>, request?: SecondParameter<typeof conduxFetch>}

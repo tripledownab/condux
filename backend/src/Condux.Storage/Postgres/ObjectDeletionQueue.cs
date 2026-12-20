@@ -41,8 +41,7 @@ public sealed class ObjectDeletionQueue(
     private const string ClaimSql = """
         DELETE FROM object_deletions q
         WHERE q.object_key = @key
-        RETURNING EXISTS (SELECT 1 FROM sourcemap_artifacts s WHERE s.object_key = q.object_key)
-               OR EXISTS (SELECT 1 FROM debug_files d WHERE d.object_key = q.object_key);
+        RETURNING EXISTS (SELECT 1 FROM uploaded_objects u WHERE u.object_key = q.object_key);
         """;
 
     private const string ForgetSql = "DELETE FROM object_deletions WHERE object_key = @key;";

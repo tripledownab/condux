@@ -6,5 +6,5 @@
  */
 
 export type ListIssueCountsParams = {
-q?: string;
+  q?: string;
 };

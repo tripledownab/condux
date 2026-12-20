@@ -845,6 +845,27 @@
       "invalidCommit": "Enter the commit as its SHA: 7 to 64 hex characters.",
       "invalidVersion": "Enter a version."
     },
+    "releaseHealth": {
+      "title": "Release health",
+      "description": "Sessions and crash-free rates for each release, from the session tracking in the Sentry SDKs. A rate reads as unknown when there is nothing to count it from.",
+      "window": "Last {days} days",
+      "windowLabel": "Window",
+      "loadError": "Release health could not be loaded. Try again shortly.",
+      "empty": "No sessions in the last {days} days. Session tracking is on by default in the Sentry mobile SDKs; check it is not turned off.",
+      "truncated": "Only the most recent releases are shown.",
+      "noRate": "No sessions",
+      "noUserRate": "No user ids",
+      "noEnvironment": "(none)",
+      "release": "Release",
+      "environment": "Environment",
+      "sessions": "Sessions",
+      "crashFreeSessions": "Crash-free sessions",
+      "crashFreeUsers": "Crash-free users",
+      "crashed": "Crashed",
+      "abnormal": "Abnormal",
+      "errored": "Errored",
+      "lastSeen": "Last session"
+    },
     "appearance": {
       "title": "Appearance",
       "description": "Theme for this device: light, dark or follow the system."
@@ -1047,6 +1068,11 @@
       "user": "User {user}",
       "stackTrace": "Stack trace",
       "breadcrumbs": "Breadcrumbs",
+      "contexts": "Contexts",
+      "extra": "Additional data",
+      "permissions": "Permissions",
+      "permissionGranted": "granted",
+      "permissionDenied": "not granted",
       "inApp": "in app",
       "inlined": "inlined",
       "locals": "locals",
@@ -1327,6 +1353,13 @@
     "error": "Could not load projects. Try again.",
     "noOrg": "You do not belong to an organization yet.",
     "empty": "No projects yet. Create one to start receiving events.",
+    "table": {
+      "name": "Name",
+      "unresolved": "Unresolved issues",
+      "lastSeen": "Last event",
+      "noEvents": "No events yet",
+      "statsError": "Could not load the issue counts and latest events. The projects are still listed below."
+    },
     "notFound": "That project could not be found.",
     "back": "Projects",
     "name": "Project name",
@@ -1389,7 +1422,7 @@
     "autoCreateLimitReached": "Today's limit of {limit} is reached: new errors get no automatic Linear issue until tomorrow (UTC).",
     "labelGone": "(no longer in Linear)",
     "saveLabelUnknown": "One of the labels is no longer in Linear for this team. Remove it and save again.",
-    "saveLabelsSameGroup": "Two of the labels belong to the same Linear label group, and an issue can carry only one of them. Remove one.",
+    "saveLabelsSameGroup": "Two of the labels belong to the same Linear label group, and Condux takes only one label from each group. Remove one.",
     "labelInGroup": "{group} / {label}"
   }
 }

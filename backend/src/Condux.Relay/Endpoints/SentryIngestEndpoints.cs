@@ -152,6 +152,7 @@ internal static class SentryIngestEndpoints
             {
                 await quotaMeter.RefundAsync(project.QuotaKey, 1, CancellationToken.None);
             }
+            await PublishSessionsAsync(publisher, result, project, limits, ctx.RequestAborted);
             ctx.Response.StatusCode = StatusCodes.Status200OK;
             await ctx.Response.WriteAsJsonAsync(new { id = (string?)null });
             return;
@@ -161,6 +162,7 @@ internal static class SentryIngestEndpoints
         // Carry the tier's retention so the consumer can stamp it on the ClickHouse row (column-driven TTL),
         // and the sender's sent_at so it can correct the sender's clock drift.
         await publisher.PublishAsync(projectKey, scrubbed, limits.RetentionDays, result.SentAtUnixMs, ctx.RequestAborted);
+        await PublishSessionsAsync(publisher, result, project, limits, ctx.RequestAborted);
 
         logger.LogInformation(
             "ingest project={ProjectId} event={EventId} remaining={Remaining}",
@@ -170,6 +172,22 @@ internal static class SentryIngestEndpoints
         // parses the body on that status alone), and Sentry's own ingest answers 200 here.
         ctx.Response.StatusCode = StatusCodes.Status200OK;
         await ctx.Response.WriteAsJsonAsync(new { id = scrubbed.EventId });
+    }
+
+    // An envelope's release-health items (ADR-0056), published beside its event and never charged to the
+    // event quota. The distinct id is keyed with the project's salt here, so the raw id never leaves the relay.
+    private static async Task PublishSessionsAsync(
+        IEventPublisher publisher, ParseResult result, Project project, Limits limits, CancellationToken ct)
+    {
+        if (result.Sessions.Count == 0)
+        {
+            return;
+        }
+        var tallies = SentrySessions.ToTallies(result.Sessions, project.UserKeySalt);
+        if (tallies.Count > 0)
+        {
+            await publisher.PublishSessionsAsync(project.Id, tallies, limits.RetentionDays, result.SentAtUnixMs, ct);
+        }
     }
 
     // A body that never arrives whole (the sender went away, Kestrel refused it as malformed, or it stopped

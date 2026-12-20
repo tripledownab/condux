@@ -6,5 +6,5 @@
  */
 
 export type FixCostRollupParams = {
-days?: number;
+  days?: number;
 };

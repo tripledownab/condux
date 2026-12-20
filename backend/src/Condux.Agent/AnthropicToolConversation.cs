@@ -22,8 +22,13 @@ internal sealed class AnthropicToolConversation(
 
     public string BaseUrl { get; init; } = "https://api.anthropic.com";
 
-    public async Task<AgentTurn> NextAsync(
-        IReadOnlyList<AgentToolResult> results, CancellationToken cancellationToken = default)
+    public Task<AgentTurn> NextAsync(
+        IReadOnlyList<AgentToolResult> results, CancellationToken cancellationToken = default) =>
+        AgentTelemetry.InModelCallAsync(
+            "anthropic", model, () => NextTurnAsync(results, cancellationToken), cancellationToken);
+
+    private async Task<AgentTurn> NextTurnAsync(
+        IReadOnlyList<AgentToolResult> results, CancellationToken cancellationToken)
     {
         messages.Add(messages.Count == 0 ? UserText(firstMessage) : ToolResults(results));
 

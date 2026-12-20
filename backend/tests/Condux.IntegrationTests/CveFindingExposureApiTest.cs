@@ -116,7 +116,7 @@ public sealed class CveFindingExposureApiTest(PostgresFixture pg, ClickHouseFixt
         [
             ClickHouseReleaseModuleWriter.ToRow(
                 projectId.ToString(CultureInfo.InvariantCulture), "1.4.2", "production",
-                new ReleaseModule(ecosystem, package, version), seenAt, 90),
+                new ReleaseModule(ecosystem, package, version), seenAt, ClickHouseFixture.FixedDateRetentionDays),
         ]);
     }
 

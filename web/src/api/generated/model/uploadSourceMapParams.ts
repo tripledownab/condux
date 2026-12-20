@@ -6,8 +6,8 @@
  */
 
 export type UploadSourceMapParams = {
-release?: string;
-filename?: string;
-dist?: string;
-debugId?: string;
+  release?: string;
+  filename?: string;
+  dist?: string;
+  debugId?: string;
 };

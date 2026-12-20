@@ -15,11 +15,11 @@ internal static class OperationalEndpoints
         // fails on a dependency outage restarts a healthy process and makes the outage worse.
         app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 
-        // Readiness for an uptime monitor. The relay is the one service whose outage loses data rather
-        // than merely blocking a page: it answers an SDK "accepted" and then has nowhere to put the event.
-        // Liveness alone would report healthy through exactly that, so this checks what ingest actually
-        // needs, the broker it publishes to and the catalog it authenticates DSNs against, and answers 503
-        // when either is gone.
+        // Readiness for an uptime monitor. Ingest answers only once the broker has taken the event, so with
+        // the broker gone every SDK request waits and then fails, and what happens to the event is up to
+        // the SDK. Liveness alone would report healthy through exactly that, so this checks what ingest
+        // actually needs, the broker it publishes to and the catalog it authenticates DSNs against, and
+        // answers 503 when either is gone.
         app.MapGet("/readyz", async (IEventPublisher publisher, CancellationToken ct) =>
         {
             var broker = publisher is KafkaEventPublisher kafka

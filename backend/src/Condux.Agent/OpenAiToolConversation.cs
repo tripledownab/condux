@@ -26,8 +26,13 @@ internal sealed class OpenAiToolConversation(
     /// <summary>The tools offered, from the workspace's capabilities.</summary>
     public IReadOnlyList<AgentToolSchema> AvailableTools { get; init; } = AgentToolCatalog.All;
 
-    public async Task<AgentTurn> NextAsync(
-        IReadOnlyList<AgentToolResult> results, CancellationToken cancellationToken = default)
+    public Task<AgentTurn> NextAsync(
+        IReadOnlyList<AgentToolResult> results, CancellationToken cancellationToken = default) =>
+        AgentTelemetry.InModelCallAsync(
+            "openai-compat", model, () => NextTurnAsync(results, cancellationToken), cancellationToken);
+
+    private async Task<AgentTurn> NextTurnAsync(
+        IReadOnlyList<AgentToolResult> results, CancellationToken cancellationToken)
     {
         if (messages.Count == 0)
         {

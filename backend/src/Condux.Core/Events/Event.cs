@@ -167,6 +167,12 @@ public sealed record Event
     /// facet-friendly form of Sentry's contexts object.</summary>
     public IReadOnlyDictionary<string, string> Contexts { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>Every context the SDK sent, by name, each member as text (a string as itself, anything
+    /// else as its JSON): Sentry's own such as <c>app</c> and <c>device</c>, and any the app added.
+    /// Scrubbed like <see cref="Extra"/>.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ContextDetails { get; init; } =
+        new Dictionary<string, IReadOnlyDictionary<string, string>>();
+
     /// <summary>Release sub-distribution (Sentry <c>dist</c>).</summary>
     public string? Dist { get; init; }
 

@@ -624,4 +624,58 @@ public class IngestEndpointTests : IClassFixture<WebApplicationFactory<Program>>
 
         Assert.Contains(HttpStatusCode.TooManyRequests, statuses);
     }
+
+    // Release health (ADR-0056): sentry-android sends a crash and its crashed session in one envelope, and
+    // a launch as an envelope of only a session.
+    private const string LaunchSession =
+        "{\"sid\":\"0f4d3b2c-8c2a-4a77-a6f1-0d2d1c3b4a5e\",\"did\":\"device-1\",\"init\":true,"
+        + "\"started\":\"2026-12-09T13:17:10Z\",\"status\":\"ok\",\"attrs\":{\"release\":\"shop@1.6.1\"}}";
+
+    [Fact]
+    public async Task Envelope_WithACrashAndItsSession_PublishesBoth()
+    {
+        var pub = new InMemoryEventPublisher();
+        var client = With(pub).CreateClient();
+        var crashed = LaunchSession.Replace("\"init\":true", "\"init\":false").Replace("\"ok\"", "\"crashed\"");
+        var envelope = "{}\n{\"type\":\"session\"}\n" + crashed + "\n{\"type\":\"event\"}\n"
+            + "{\"message\":\"boom\",\"level\":\"fatal\"}";
+
+        var resp = await client.SendAsync(EnvelopePost("1", envelope));
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Single(pub.Published);
+        var sessions = Assert.Single(pub.PublishedSessions);
+        Assert.Equal("1", sessions.ProjectId);
+        var tally = Assert.Single(sessions.Tallies);
+        Assert.Equal((0, 1), (tally.Started, tally.Crashed));
+        Assert.DoesNotContain("device-1", tally.UserKey);
+    }
+
+    [Fact]
+    public async Task Envelope_OfOnlyASession_PublishesIt_AndGivesTheEventQuotaBack()
+    {
+        var pub = new InMemoryEventPublisher();
+        var quota = new StubQuotaMeter(new QuotaDecision(Admitted: 1, Used: 1, Remaining: 9));
+        var client = With(pub, quota: quota).CreateClient();
+
+        var resp = await client.SendAsync(EnvelopePost("1", "{}\n{\"type\":\"session\"}\n" + LaunchSession));
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Empty(pub.Published);
+        Assert.Equal(1, Assert.Single(Assert.Single(pub.PublishedSessions).Tallies).Started);
+        Assert.Equal(1, Assert.Single(quota.Refunds).Count);
+    }
+
+    [Fact]
+    public async Task Envelope_WithASessionSentryWouldRefuse_PublishesNoSessions()
+    {
+        var pub = new InMemoryEventPublisher();
+        var client = With(pub).CreateClient();
+        var noRelease = LaunchSession.Replace("shop@1.6.1", "latest");
+
+        var resp = await client.SendAsync(EnvelopePost("1", "{}\n{\"type\":\"session\"}\n" + noRelease));
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Empty(pub.PublishedSessions);
+    }
 }

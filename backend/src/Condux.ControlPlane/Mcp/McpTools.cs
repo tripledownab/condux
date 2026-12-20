@@ -28,7 +28,8 @@ internal readonly record struct McpCallContext(long ProjectId, Guid TokenId, Mcp
 /// </summary>
 internal sealed class McpTools(
     IssueRepository issues, ClickHouseEventReader events, EventSymbolication symbolication,
-    IssueTriage triage, IssueNoteRepository notes, McpWriteLimiter writeLimiter)
+    IssueTriage triage, IssueNoteRepository notes, McpWriteLimiter writeLimiter,
+    ClickHouseReleaseHealthReader releaseHealth)
 {
     private const int DefaultPageSize = 25;
     private const string DefaultSort = "lastSeen";
@@ -59,6 +60,7 @@ internal sealed class McpTools(
             "list_issues" => await ListIssuesAsync(args, context.ProjectId, ct),
             "get_issue" => await GetIssueAsync(args, context.ProjectId, ct),
             "list_issue_events" => await ListIssueEventsAsync(args, context.ProjectId, ct),
+            "list_release_health" => await ListReleaseHealthAsync(args, context.ProjectId, ct),
             "set_issue_status" => await SetIssueStatusAsync(args, context.ProjectId, ct),
             "add_issue_note" => await AddIssueNoteAsync(args, context, ct),
             // Unreachable while the catalog and this switch agree, which a test pins by calling every
@@ -93,6 +95,36 @@ internal sealed class McpTools(
         var hasMore = page.Count > paging.Limit;
         var window = hasMore ? page.Take(paging.Limit).ToList() : page;
         return new { events = await symbolication.SymbolicateAsync(projectId, window, ct), hasMore };
+    }
+
+    // The same read and the same rows as the dashboard's release-health endpoint, so the two cannot disagree.
+    private async Task<object> ListReleaseHealthAsync(JsonElement args, long projectId, CancellationToken ct)
+    {
+        // A present argument of the wrong kind is refused, not read as absent: a release of 123 read as no
+        // filter would hand back every release instead of the one asked for.
+        if ((Present(args, "days") && Int(args, "days") is null) || (Present(args, "release") && Str(args, "release") is null))
+        {
+            throw new McpToolException(
+                $"days must be a whole number 1..{Endpoints.ReleaseHealthEndpoints.MaxDays} and release a string");
+        }
+        var days = Int(args, "days") ?? Endpoints.ReleaseHealthEndpoints.DefaultDays;
+        if (days is < 1 or > Endpoints.ReleaseHealthEndpoints.MaxDays)
+        {
+            throw new McpToolException($"days must be 1..{Endpoints.ReleaseHealthEndpoints.MaxDays}");
+        }
+        try
+        {
+            var (releases, complete) = await releaseHealth.ReadAsync(Project(projectId), days, Str(args, "release")?.Trim(), ct);
+            return new { releases = releases.Select(Endpoints.ReleaseHealthEndpoints.ToRow), days, truncated = !complete };
+        }
+        // Only a store that cannot be reached is told to the agent as a tool error it can act on: no connection
+        // (an HttpRequestException without a status), or the resilience pipeline refusing the call (a timeout,
+        // an open circuit), which Polly raises as an ExecutionRejectedException. An answer ClickHouse did give,
+        // with an error status, is a defect of ours and surfaces as one, so it is reported.
+        catch (Exception ex) when (ex is HttpRequestException { StatusCode: null } or Polly.ExecutionRejectedException)
+        {
+            throw new McpToolException("release health is unavailable right now; retry later");
+        }
     }
 
     // Set the status through the shared triage service, so an agent's resolve fires the project's alert
@@ -163,6 +195,9 @@ internal sealed class McpTools(
         && v.ValueKind == JsonValueKind.String
             ? v.GetString()
             : null;
+
+    private static bool Present(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null;
 
     private static int? Int(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v)

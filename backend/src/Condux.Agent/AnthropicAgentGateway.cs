@@ -42,7 +42,8 @@ public sealed class AnthropicAgentGateway(
         // only way to get a token — hence the shared helper and its runner carve-out.
         SourceHostGuards.RequireInstallation(tokens, spec);
 
-        var runId = runs.Start(ct => RunAsync(spec, ct), cancellationToken);
+        var runId = runs.Start(
+            ct => AgentTelemetry.InRunAsync(() => RunAsync(spec, ct), ct), cancellationToken);
         return Task.FromResult(new AgentRun(runId));
     }
 

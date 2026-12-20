@@ -106,6 +106,9 @@ internal sealed record DebugFileSliceResponse(
 // A Flutter obfuscation map, held for the debug file of the build it was uploaded for: how many names it
 // restores.
 internal sealed record DartSymbolMapResponse(string DebugId, int Names);
+// An R8 / ProGuard mapping, held for the build its release and dist (and ProGuard UUID) name: how many
+// classes it maps.
+internal sealed record ProguardMappingResponse(Guid Id, string Release, string Dist, Guid? Uuid, int Classes);
 internal sealed record ArchiveFixRequest(bool Archived);
 internal sealed record UnviewedFixCountResponse(int Count);
 internal sealed record SetLlmConfigRequest(string Provider, string Model, string? BaseUrl, string ApiKey);

@@ -85,7 +85,7 @@ public sealed class ClickHouseReleaseModuleReader(HttpClient http)
         string projectId, string package, DateTimeOffset since, CancellationToken cancellationToken = default)
     {
         var url = $"/?param_pid={Uri.EscapeDataString(projectId)}" +
-                  $"&param_package={Uri.EscapeDataString(PackageNames.ToFilterKey(package.Trim()))}" +
+                  $"&param_package={ClickHouseParams.ToStringParam(PackageNames.ToFilterKey(package.Trim()))}" +
                   $"&param_since={since.ToUnixTimeSeconds()}&param_limit={MaxSightings + 1}" +
                   $"&query={Uri.EscapeDataString(SinceSql)}";
         var rows = await QueryAsync(url, cancellationToken);

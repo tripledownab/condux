@@ -78,6 +78,33 @@ public sealed class UploadStorageTest(PostgresFixture pg) : IClassFixture<Postgr
     }
 
     [Fact]
+    public async Task An_r8_mapping_is_evicted_and_expired_like_the_other_uploads()
+    {
+        // The mapping is the oldest past the quota, and the second is past the retention of a Free org.
+        var projectId = await ProjectSeed.CreateProjectAsync(pg.ConnectionString);
+        var evicted = await InsertMappingAsync(projectId, FreeQuota / 2, Now.AddDays(-3));
+        var expired = await InsertMappingAsync(projectId, 10, Now.AddDays(-PlanCatalog.For(Tier.Free).RetentionDays - 1));
+        var kept = await InsertMapAsync(projectId, FreeQuota * 3 / 4, Now.AddDays(-1));
+
+        Assert.Equal(2, await new UploadStorage(pg.ConnectionString).EvictBeyondQuotaAsync(projectId));
+        Assert.Equal(new[] { evicted, expired }.Order(), await QueuedAsync(evicted, expired));
+        Assert.Equal([kept], await KeysAsync(projectId));
+    }
+
+    [Fact]
+    public async Task An_expired_r8_mapping_is_queued()
+    {
+        var projectId = await ProjectSeed.CreateProjectAsync(pg.ConnectionString);
+        var expired = await InsertMappingAsync(projectId, 10, Now.AddDays(-PlanCatalog.For(Tier.Free).RetentionDays - 2));
+        var kept = await InsertMappingAsync(projectId, 10, Now.AddDays(-1));
+
+        await new UploadStorage(pg.ConnectionString).ExpireAsync(Now);
+
+        Assert.Equal([kept], await KeysAsync(projectId));
+        Assert.Equal([expired], await QueuedAsync(expired));
+    }
+
+    [Fact]
     public async Task Within_the_quota_nothing_goes()
     {
         var projectId = await ProjectSeed.CreateProjectAsync(pg.ConnectionString);
@@ -122,15 +149,19 @@ public sealed class UploadStorageTest(PostgresFixture pg) : IClassFixture<Postgr
     [Theory]
     [InlineData("sourcemap_artifacts")]
     [InlineData("debug_files")]
+    [InlineData("proguard_mappings")]
     public async Task An_artifact_re_uploaded_while_an_eviction_runs_is_not_evicted(string table)
     {
         // The re-upload keeps the row's id and stamps it now. Holding its write open forces the eviction to
         // block on that row and then re-check it against the committed version, which is the interleaving
         // two parallel CI uploads produce. An id match alone would evict the newest artifact there is.
         var projectId = await ProjectSeed.CreateProjectAsync(pg.ConnectionString);
-        var stale = table == "debug_files"
-            ? await InsertDebugFileAsync(projectId, FreeQuota, Now.AddDays(-2))
-            : await InsertMapAsync(projectId, FreeQuota, Now.AddDays(-2));
+        var stale = table switch
+        {
+            "debug_files" => await InsertDebugFileAsync(projectId, FreeQuota, Now.AddDays(-2)),
+            "proguard_mappings" => await InsertMappingAsync(projectId, FreeQuota, Now.AddDays(-2)),
+            _ => await InsertMapAsync(projectId, FreeQuota, Now.AddDays(-2)),
+        };
         await InsertMapAsync(projectId, FreeQuota / 2, Now.AddDays(-1));
 
         await using var reupload = new NpgsqlConnection(pg.ConnectionString);
@@ -235,6 +266,15 @@ public sealed class UploadStorageTest(PostgresFixture pg) : IClassFixture<Postgr
         return key;
     }
 
+    private async Task<string> InsertMappingAsync(long projectId, long size, DateTimeOffset at)
+    {
+        var key = ProjectObjectKeys.ToPrefix(ProjectObjectKeys.ProguardMappings, projectId) + Guid.NewGuid().ToString("N");
+        await ExecuteAsync(
+            "INSERT INTO proguard_mappings (id, project_id, release, object_key, byte_size, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', {projectId}, '{key}', '{key}', {size}, '{at:O}')");
+        return key;
+    }
+
     private Task SetTierAsync(long orgId, Tier tier) =>
         ExecuteAsync($"UPDATE orgs SET tier = {(short)tier} WHERE id = {orgId}");
 
@@ -243,7 +283,8 @@ public sealed class UploadStorageTest(PostgresFixture pg) : IClassFixture<Postgr
         $"""
         SELECT object_key FROM (
           SELECT object_key, created_at FROM sourcemap_artifacts WHERE project_id = {projectId}
-          UNION ALL SELECT object_key, created_at FROM debug_files WHERE project_id = {projectId}) a
+          UNION ALL SELECT object_key, created_at FROM debug_files WHERE project_id = {projectId}
+          UNION ALL SELECT object_key, created_at FROM proguard_mappings WHERE project_id = {projectId}) a
         ORDER BY created_at
         """);
 

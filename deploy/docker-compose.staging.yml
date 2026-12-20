@@ -35,11 +35,17 @@ services:
     #
     # REQUIRED, and enforced HERE rather than in the config file, because the config file cannot
     # enforce it. Measured on the image this runs: with the value absent, the site addresses collapse
-    # from "name:443" to ":443" and Caddy calls that a valid configuration, because a bare port is a
+    # from "name:port" to ":port" and Caddy calls that a valid configuration, because a bare port is a
     # legitimate catch-all. So the edge would come up answering to any name at all, and the deploy
     # would go green. Compose refusing to render is the only place the absence is visible.
     environment:
       CONDUX_STAGING_HOST: ${CONDUX_STAGING_HOST:?set CONDUX_STAGING_HOST to the name on the certificate}
+      # The ports the two sites LISTEN on, which must be the ports they are published as: Caddy's Alt-Svc
+      # header names the port it listens on, and a browser follows it to UDP on the host. The Caddyfile
+      # says why. deploy/check-edge-ports.py refuses a render where either is not among the ports
+      # published, or where a TLS port is published under another number.
+      EDGE_HTTPS_PORT: ${EDGE_HTTPS_PORT:?set EDGE_HTTPS_PORT to the port the dashboard is published on}
+      EDGE_INGEST_PORT: ${EDGE_INGEST_PORT:?set EDGE_INGEST_PORT to the port the relay is published on}
     volumes:
       # REPLACES the production edge config. Compose merges volumes by container path and the last
       # file to name one wins, so this target has to stay spelled exactly as the production file
@@ -57,6 +63,8 @@ services:
       # but it can add this one. Production fronts the relay on a hostname of its own; a host with one
       # name has one certificate, so staging tells the dashboard and the relay apart by port instead.
       - "${EDGE_INGEST_BIND:?set EDGE_INGEST_BIND to the address and port SDKs reach the relay on}"
+      # UDP as well, since the relay's site advertises HTTP/3 on its port too.
+      - "${EDGE_INGEST_UDP_BIND:?set EDGE_INGEST_UDP_BIND to the same address and port, over UDP}"
     # REPLACES the production edge's ceiling, which is sized for public traffic. This edge is reached
     # only over a private network, so most of that ceiling would be memory taken from the host's other
     # stack for connections that cannot arrive.

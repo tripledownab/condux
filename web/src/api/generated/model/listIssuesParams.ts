@@ -6,8 +6,8 @@
  */
 
 export type ListIssuesParams = {
-q?: string;
-sort?: string;
-limit?: number;
-offset?: number;
+  q?: string;
+  sort?: string;
+  limit?: number;
+  offset?: number;
 };

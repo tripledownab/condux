@@ -4,7 +4,7 @@ using Npgsql;
 namespace Condux.Storage.Postgres;
 
 /// <summary>
-/// What an org may keep of the artifacts CI uploads (source maps and native debug files), as rows. Each
+/// What an org may keep of the artifacts CI uploads (source maps, native debug files and R8 mappings), as rows. Each
 /// statement here removes rows and queues their object keys in <c>object_deletions</c> in one go, and
 /// <see cref="ObjectDeletionQueue"/> deletes the objects later. A release token is one free signup away,
 /// so without this a stranger chose how much storage the service kept, for ever.
@@ -12,17 +12,14 @@ namespace Condux.Storage.Postgres;
 /// </summary>
 public sealed class UploadStorage(string connectionString)
 {
-    // Both kinds, across every project of the org, in one ordering, newest first, so the running total
-    // says which artifacts fit. A debug file counts its obfuscation map's cost too. The quota is the org's because an org may create any number of projects,
-    // so a per-project quota multiplied with each one. The id breaks ties, and is time-ordered (UUIDv7),
-    // so one upload's order is stable.
+    // Every kind (the uploaded_objects view, migration 0070), across every project of the org, in one
+    // ordering, newest first, so the running total says which artifacts fit. The quota is the org's because
+    // an org may create any number of projects, so a per-project quota multiplied with each one. The id
+    // breaks ties, and is time-ordered (UUIDv7), so one upload's order is stable.
     private const string ArtifactsSql = """
         WITH org_projects AS (SELECT id FROM projects WHERE org_id = @org),
         artifacts AS (
-            SELECT 's' AS kind, id, byte_size, created_at FROM sourcemap_artifacts
-            WHERE project_id IN (SELECT id FROM org_projects)
-            UNION ALL
-            SELECT 'd', id, byte_size + dart_symbol_map_bytes, created_at FROM debug_files
+            SELECT kind, id, byte_size, created_at FROM uploaded_objects
             WHERE project_id IN (SELECT id FROM org_projects)),
         victims AS (
             SELECT kind, id, created_at FROM (
@@ -43,9 +40,14 @@ public sealed class UploadStorage(string connectionString)
         gone_files AS (
             DELETE FROM debug_files d USING victims v
             WHERE v.kind = 'd' AND d.id = v.id AND d.created_at = v.created_at
-            RETURNING d.object_key)
+            RETURNING d.object_key),
+        gone_mappings AS (
+            DELETE FROM proguard_mappings p USING victims v
+            WHERE v.kind = 'p' AND p.id = v.id AND p.created_at = v.created_at
+            RETURNING p.object_key)
         INSERT INTO object_deletions (object_key)
         SELECT object_key FROM gone_maps UNION SELECT object_key FROM gone_files
+        UNION SELECT object_key FROM gone_mappings
         ON CONFLICT (object_key) DO NOTHING;
         """;
 
@@ -67,9 +69,14 @@ public sealed class UploadStorage(string connectionString)
         gone_files AS (
             DELETE FROM debug_files d USING tiered t
             WHERE d.project_id = t.id AND d.created_at < @cutoff
-            RETURNING d.object_key)
+            RETURNING d.object_key),
+        gone_mappings AS (
+            DELETE FROM proguard_mappings p USING tiered t
+            WHERE p.project_id = t.id AND p.created_at < @cutoff
+            RETURNING p.object_key)
         INSERT INTO object_deletions (object_key)
         SELECT object_key FROM gone_maps UNION SELECT object_key FROM gone_files
+        UNION SELECT object_key FROM gone_mappings
         ON CONFLICT (object_key) DO NOTHING;
         """;
 

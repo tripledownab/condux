@@ -6,5 +6,5 @@
  */
 
 export type AdminOrgSpendParams = {
-days?: number;
+  days?: number;
 };

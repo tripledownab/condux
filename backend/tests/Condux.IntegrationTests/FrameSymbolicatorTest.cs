@@ -110,7 +110,7 @@ public sealed class FrameSymbolicatorTest(PostgresFixture pg) : IClassFixture<Po
         var store = new CountingMapStore(new InMemoryMapStore(Encoding.UTF8.GetBytes(Map), objectKey));
         using var recorder = new TestMetrics.SymbolicationRecorder();
         var symbolication = new EventSymbolication(
-            new FrameSymbolicator(artifacts, store), native: null, dartTypes: null, recorder.Metrics,
+            new FrameSymbolicator(artifacts, store), native: null, dartTypes: null, proguard: null, recorder.Metrics,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<EventSymbolication>.Instance);
         var page = Enumerable.Range(0, 3).Select(i => new Condux.Storage.ClickHouse.StoredEvent(
             $"e{i}", "", "error", "", "TypeError", "", System.Text.Json.JsonSerializer.Serialize(MinifiedEvent(
@@ -151,7 +151,7 @@ public sealed class FrameSymbolicatorTest(PostgresFixture pg) : IClassFixture<Po
             objectKey: "sourcemaps/by-debug-id/broken", byteSize: 1);
         using var recorder = new TestMetrics.SymbolicationRecorder();
         var symbolication = new EventSymbolication(
-            new FrameSymbolicator(artifacts, new UnreachableMapStore()), native: null, dartTypes: null, recorder.Metrics,
+            new FrameSymbolicator(artifacts, new UnreachableMapStore()), native: null, dartTypes: null, proguard: null, recorder.Metrics,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<EventSymbolication>.Instance);
         var raw = MinifiedEvent(
             debugId: "broken", codeFile: "https://app/js/app.min.js", absPath: "https://app/js/app.min.js");
@@ -232,7 +232,7 @@ public sealed class FrameSymbolicatorTest(PostgresFixture pg) : IClassFixture<Po
     }
 
     private EventSymbolication SlowSymbolication(IObjectStore store, SymbolicationMetrics metrics) => new(
-        new FrameSymbolicator(new SourceMapArtifactRepository(pg.ConnectionString), store), native: null, dartTypes: null, metrics,
+        new FrameSymbolicator(new SourceMapArtifactRepository(pg.ConnectionString), store), native: null, dartTypes: null, proguard: null, metrics,
         Microsoft.Extensions.Logging.Abstractions.NullLogger<EventSymbolication>.Instance);
 
     [Fact]

@@ -106,6 +106,25 @@ internal static class McpToolCatalog
                 required = new[] { "issueId" },
             },
             ReadOnly),
+        // Release health (ADR-0056), so an agent can ask whether a release started and how often it crashed,
+        // as it could ask Sentry for sessions by release.
+        new(
+            "list_release_health",
+            McpCapability.Read,
+            "List each release's health over a window, newest release first: sessions started, crashed, "
+            + "abnormal (ANR or killed), unhandled and errored sessions, distinct users and crashed users, and the "
+            + "crash-free session and user rates (null when nothing was counted). A release with no sessions does "
+            + "not appear. Counted from the Sentry SDKs' session tracking, by Sentry's definitions.",
+            new
+            {
+                type = "object",
+                properties = new
+                {
+                    days = new { type = "integer", description = $"1..{Endpoints.ReleaseHealthEndpoints.MaxDays}, default {Endpoints.ReleaseHealthEndpoints.DefaultDays}." },
+                    release = new { type = "string", description = "Only this release, as the SDK names it." },
+                },
+            },
+            ReadOnly),
         // Named states rather than the stored 1/2/3. The read tools have to explain those numbers in prose,
         // which is the sign that they are a poor contract for a model. Reopening is offered because it is
         // how an agent undoes its own wrong call.

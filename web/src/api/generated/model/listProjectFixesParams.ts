@@ -6,5 +6,5 @@
  */
 
 export type ListProjectFixesParams = {
-archived?: boolean;
+  archived?: boolean;
 };

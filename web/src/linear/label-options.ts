@@ -10,7 +10,8 @@ export function toLabelOptions(
   chosen: readonly string[],
   nameInGroup: (group: string, label: string) => string,
 ): ComboboxOption[] {
-  // A group lets an issue carry one of its labels, so a group the project already uses offers no more.
+  // The server refuses two labels from one group (TicketLabels.Resolve), so a group the project already
+  // uses offers no more.
   const usedGroups = new Set(
     offered
       .filter((label) => chosen.includes(label.id) && label.groupId)

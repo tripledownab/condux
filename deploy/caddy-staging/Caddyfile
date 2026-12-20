@@ -10,8 +10,14 @@
 #    the DSNs the control-plane mints have to name the relay's port. Both blocks otherwise proxy
 #    exactly what the production file proxies.
 #
+# 3. EACH SITE LISTENS ON THE PORT IT IS PUBLISHED AS. Caddy's Alt-Svc header advertises HTTP/3 on the
+#    port it listens on inside the container, and a browser follows it to UDP on the same host. Listening
+#    on 443 behind a published 9443 sent browsers to whatever held UDP 443 there, another stack's edge
+#    answering for the same name. So the ports come from the environment, and deploy/check-edge-ports.py
+#    refuses a render that does not publish each of them under its own number, over TCP and UDP.
+#
 # THE HOST IS REQUIRED, AND THIS FILE CANNOT BE THE THING THAT REQUIRES IT. Measured on the image this
-# runs against: with the variable absent, every site address below collapses from "name:443" to ":443",
+# runs against: with the variable absent, every site address below collapses from "name:port" to ":port",
 # which Caddy accepts as a valid catch-all rather than rejecting. The edge would then answer to any
 # name, and nothing in a deploy would look wrong. So the value is made required where an absence can
 # actually stop something, on the edge service in docker-compose.staging.yml, and this file only reads
@@ -40,7 +46,7 @@
 
 # The dashboard and the control-plane API on one origin, so the session cookie and the OAuth callbacks
 # stay first-party, exactly as in production.
-{$CONDUX_STAGING_HOST}:443 {
+{$CONDUX_STAGING_HOST}:{$EDGE_HTTPS_PORT} {
 	tls /etc/condux/tls/staging.crt /etc/condux/tls/staging.key
 	encode zstd gzip
 
@@ -56,7 +62,7 @@
 
 # SDK / OTLP ingest, the stateless relay only. Production reaches this on its own hostname; here it is
 # the same name on its own port, which is what the minted DSNs carry.
-{$CONDUX_STAGING_HOST}:444 {
+{$CONDUX_STAGING_HOST}:{$EDGE_INGEST_PORT} {
 	tls /etc/condux/tls/staging.crt /etc/condux/tls/staging.key
 	encode zstd gzip
 	reverse_proxy relay:9000

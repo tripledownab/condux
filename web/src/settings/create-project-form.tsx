@@ -3,7 +3,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useId, useState } from "react";
-import { getListProjectsQueryKey, useCreateProject } from "@/src/api/generated/condux";
+import {
+  getListProjectSummariesQueryKey,
+  getListProjectsQueryKey,
+  useCreateProject,
+} from "@/src/api/generated/condux";
 import { FIELD_CLASS, Field, PRIMARY_BUTTON_CLASS } from "@/src/components/form";
 import { Combobox } from "@/src/components/ui/combobox";
 import { DEFAULT_PLATFORM, PLATFORM_KEYS, usePlatformLabel } from "@/src/projects/platforms";
@@ -26,8 +30,11 @@ export function CreateProjectForm({ orgId }: { orgId: number }) {
     createProject.mutate(
       { orgId, data: { name, platform } },
       {
-        onSuccess: () =>
-          queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey(orgId) }),
+        // The summaries too: without them the new row on the projects page has no figures until a reload.
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getListProjectsQueryKey(orgId) });
+          queryClient.invalidateQueries({ queryKey: getListProjectSummariesQueryKey(orgId) });
+        },
       },
     );
   };

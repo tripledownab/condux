@@ -174,5 +174,10 @@ public sealed class RelayOnKestrelTests
         public Task PublishAsync(
             string projectId, Event e, int retentionDays, long sentAtUnixMs, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("broker unavailable");
+
+        public Task PublishSessionsAsync(
+            string projectId, IReadOnlyList<Condux.Core.Sessions.SessionTally> tallies, int retentionDays, long sentAtUnixMs,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("broker unavailable");
     }
 }

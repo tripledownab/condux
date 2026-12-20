@@ -35,6 +35,7 @@ vi.mock("@/src/settings/releases", () => ({
   ),
 }));
 vi.mock("@/src/settings/release-tokens", () => ({ ReleaseTokens: () => <p>release tokens</p> }));
+vi.mock("./release-health", () => ({ ReleaseHealth: () => <p>release health</p> }));
 
 // The Releases tab reads the org's GitHub connection to decide between the record form and a connect
 // prompt; drive that state directly rather than the installations query.
@@ -143,6 +144,7 @@ describe("ProjectDetail", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: "Releases" }));
     expect(await screen.findByText("releases: ready")).toBeInTheDocument();
+    expect(screen.getByText("release health")).toBeInTheDocument();
     expect(screen.getByText("release tokens")).toBeInTheDocument();
   });
 });

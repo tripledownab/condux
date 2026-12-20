@@ -110,7 +110,7 @@ describe("LinearTicketSettings", () => {
     expect(screen.getByText("(no longer in Linear)")).toBeInTheDocument();
   });
 
-  // A group lets an issue carry one of its labels, so once the project uses Backend, Frontend is not offered.
+  // Condux takes one label per group, so once the project uses Backend, Frontend is not offered.
   it("does not offer a second label from a group the project already uses", async () => {
     renderWithIntl(
       <LinearTicketSettings

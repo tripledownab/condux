@@ -26,12 +26,12 @@ public static partial class SentryParser
     /// header's <c>sent_at</c>.</summary>
     public static ParseResult ParseEnvelope(ReadOnlySpan<byte> body)
     {
-        var outcome = SentryEnvelopeReader.TryFindEventPayload(body, out var payload, out var header);
+        var outcome = SentryEnvelopeReader.TryFindEventPayload(body, out var payload, out var header, out var sessions);
         return outcome switch
         {
-            ParseOutcome.Parsed => FromPayload(payload) with { SentAtUnixMs = ParseSentAt(header) },
+            ParseOutcome.Parsed => FromPayload(payload) with { SentAtUnixMs = ParseSentAt(header), Sessions = sessions },
             ParseOutcome.Malformed => ParseResult.Malformed,
-            _ => ParseResult.NoEvent,
+            _ => ParseResult.NoEvent with { SentAtUnixMs = ParseSentAt(header), Sessions = sessions },
         };
     }
 
@@ -72,7 +72,7 @@ public static partial class SentryParser
 
         return new Event
         {
-            EventId = GetString(root, "event_id") ?? "",
+            EventId = EventIds.ToEventId(GetString(root, "event_id")),
             TimestampUnixMs = ParseTimestamp(root),
             Platform = GetString(root, "platform"),
             // The protocol defaults an event's level to error, and stock SDKs rely on it: a captured
@@ -95,6 +95,7 @@ public static partial class SentryParser
             User = ParseUser(root),
             Request = ParseRequest(root),
             Contexts = ParseContexts(root),
+            ContextDetails = ParseContextDetails(root),
             Dist = GetString(root, "dist"),
             TraceId = ParseTraceId(root),
             Modules = ParseStringMap(root, "modules"),
@@ -133,37 +134,6 @@ public static partial class SentryParser
             Headers = ParseStringMap(request, "headers"),
         };
     }
-
-    // Flatten the well-known contexts to facet-friendly "name version" strings; trace is handled apart.
-    private static IReadOnlyDictionary<string, string> ParseContexts(JsonElement root)
-    {
-        var dict = new Dictionary<string, string>();
-        if (!root.TryGetMember("contexts", out var contexts) || contexts.ValueKind != JsonValueKind.Object)
-        {
-            return dict;
-        }
-
-        foreach (var name in (string[])["browser", "os", "runtime", "device"])
-        {
-            if (contexts.TryGetMember(name, out var ctx) && ctx.ValueKind == JsonValueKind.Object)
-            {
-                var label = GetString(ctx, "name") ?? GetString(ctx, "model");
-                var version = GetString(ctx, "version");
-                if (!string.IsNullOrEmpty(label))
-                {
-                    dict[name] = string.IsNullOrEmpty(version) ? label : $"{label} {version}";
-                }
-            }
-        }
-
-        return dict;
-    }
-
-    private static string? ParseTraceId(JsonElement root) =>
-        root.TryGetMember("contexts", out var contexts) && contexts.ValueKind == JsonValueKind.Object
-        && contexts.TryGetMember("trace", out var trace) && trace.ValueKind == JsonValueKind.Object
-            ? GetString(trace, "trace_id")
-            : null;
 
     private static string? ParseMessage(JsonElement root)
     {

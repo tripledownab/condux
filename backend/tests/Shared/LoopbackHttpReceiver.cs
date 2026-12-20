@@ -5,7 +5,11 @@ using System.Net.Sockets;
 namespace Condux.Tests.Shared;
 
 /// <summary>One HTTP request as a <see cref="LoopbackHttpReceiver"/> received it.</summary>
-internal sealed record CapturedRequest(string Method, string? ContentType, string Body);
+internal sealed record CapturedRequest(string Method, string? ContentType, string Body)
+{
+    /// <summary>The request headers, by case insensitive name.</summary>
+    public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
+}
 
 /// <summary>
 /// A real HTTP endpoint on a free loopback port that captures what a test sends it, for the tests that
@@ -59,7 +63,11 @@ internal sealed class LoopbackHttpReceiver : IDisposable
         var context = await _listener.GetContextAsync();
         using var reader = new StreamReader(context.Request.InputStream);
         var captured = new CapturedRequest(
-            context.Request.HttpMethod, context.Request.ContentType, await reader.ReadToEndAsync());
+            context.Request.HttpMethod, context.Request.ContentType, await reader.ReadToEndAsync())
+        {
+            Headers = context.Request.Headers.AllKeys.Where(k => k is not null)
+                .ToDictionary(k => k!, k => context.Request.Headers[k]!, StringComparer.OrdinalIgnoreCase),
+        };
         context.Response.StatusCode = 200;
         context.Response.Close();
         return captured;

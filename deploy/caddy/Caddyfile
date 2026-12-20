@@ -11,6 +11,15 @@
 	# ACME contact for expiry / issuance notices. Set to a real inbox.
 	email ops@condux.ai
 
+	# Certificate keys on P-384 rather than Caddy's default of P-256. Changing this does not reissue a
+	# certificate already held: each one takes the new key type at its next ordinary renewal.
+	key_type p384
+
+	# Let's Encrypt only. Without this Caddy falls back to ZeroSSL when Let's Encrypt fails. Every CA
+	# key in our chain must be P-384 or RSA, and ZeroSSL's newest ECDSA intermediate (ZeroSSL ECC DV
+	# SSL CA 2) has a P-256 key. Check a CA's intermediates before naming it here.
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+
 	# Per-request metrics, labelled by host. THIS is what records them, and it is the only thing that
 	# does. `per_host` adds the host label: without it every series carries only Caddy's internal
 	# server name (srv0, srv1), so a request rate cannot say which site it belongs to, and this edge

@@ -16,12 +16,20 @@ internal static class SentryEnvelopeReader
 {
     private const byte NewLine = (byte)'\n';
 
-    /// <summary>Finds the payload of the envelope's first <c>event</c> item, and the envelope's own
-    /// header line.</summary>
-    internal static ParseOutcome TryFindEventPayload(ReadOnlySpan<byte> body, out byte[] payload, out byte[] header)
+    /// <summary>The most release-health items read from one envelope, Sentry relay's own
+    /// <c>max_session_count</c>.</summary>
+    internal const int MaxSessionItems = 100;
+
+    /// <summary>Finds the payload of the envelope's first <c>event</c> item, the envelope's own header line,
+    /// and its <c>session</c> and <c>sessions</c> items, which may sit before or after the event.</summary>
+    internal static ParseOutcome TryFindEventPayload(
+        ReadOnlySpan<byte> body, out byte[] payload, out byte[] header, out IReadOnlyList<SessionItem> sessions)
     {
         payload = [];
         header = [];
+        var found = new List<SessionItem>();
+        sessions = found;
+        var hasEvent = false;
         var cursor = 0;
 
         // Line 0 is the envelope header; a body not starting with one is not an envelope at all.
@@ -45,17 +53,23 @@ internal static class SentryEnvelopeReader
             if (!TryReadItemHeader(itemHeader, out var type, out var length)
                 || !TryReadItemPayload(body, ref cursor, length, out var itemPayload))
             {
-                return ParseOutcome.Malformed;
+                // Past the event, a broken item costs only what follows it, as it did when reading stopped
+                // at the event: the event and the sessions read so far still count.
+                return hasEvent ? ParseOutcome.Parsed : ParseOutcome.Malformed;
             }
 
-            if (type == "event")
+            if (type == "event" && !hasEvent)
             {
                 payload = itemPayload.ToArray();
-                return ParseOutcome.Parsed;
+                hasEvent = true;
+            }
+            else if (type is SessionItem.Session or SessionItem.Sessions && found.Count < MaxSessionItems)
+            {
+                found.Add(new SessionItem(type, itemPayload.ToArray()));
             }
         }
 
-        return ParseOutcome.NoEvent;
+        return hasEvent ? ParseOutcome.Parsed : ParseOutcome.NoEvent;
     }
 
     private static bool TryReadLine(ReadOnlySpan<byte> body, ref int cursor, out ReadOnlySpan<byte> line)

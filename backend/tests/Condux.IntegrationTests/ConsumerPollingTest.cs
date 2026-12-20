@@ -1,11 +1,9 @@
-extern alias conductor;
-
 using System.Reflection;
 using Condux.IntegrationTests.Fixtures;
 using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using Xunit;
-using ConsumerPolling = conductor::Condux.Conductor.ConsumerPolling;
+using Condux.Messaging;
 
 namespace Condux.IntegrationTests;
 
@@ -33,7 +31,7 @@ public class ConsumerPollingTest(RedpandaFixture redpanda) : IClassFixture<Redpa
 
         var counting = CountingConsumer.Wrap(consumer);
         var done = await ConsumerPolling.RunWhilePollingAsync(
-            counting, async () => { await Task.Delay(JobLength); return true; }, TimeSpan.FromMilliseconds(500));
+            counting, async () => { await Task.Delay(JobLength); return true; }, TimeSpan.FromMilliseconds(500), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
 
         Assert.True(done);
         // "second" waited the whole job. Paused, it stays on the broker instead of being fetched and
@@ -91,7 +89,9 @@ public class ConsumerPollingTest(RedpandaFixture redpanda) : IClassFixture<Redpa
                 await Task.Delay(JobLength);
                 return true;
             },
-            TimeSpan.FromMilliseconds(500));
+            TimeSpan.FromMilliseconds(500),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            CancellationToken.None);
 
         // Each partition assigned during the job hands back one message and is then paused, not one
         // message per poll.

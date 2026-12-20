@@ -12,6 +12,14 @@ namespace Condux.IntegrationTests.Fixtures;
 /// </summary>
 public class ClickHouseFixture : IAsyncLifetime
 {
+    /// <summary>
+    /// The retention a test passes when it writes a row at a FIXED date. ClickHouse expires a row
+    /// retention_days after its own time, measured against the server's clock, so a fixed date with a
+    /// plan's 90 days stops being written at all once 90 days have passed. Ten years keeps the expiry
+    /// within the 32-bit DateTime range the TTL is computed in, which a larger value would leave.
+    /// </summary>
+    public const int FixedDateRetentionDays = 3650;
+
     private const string User = "condux";
     private const string Password = "condux";
 
@@ -22,12 +30,15 @@ public class ClickHouseFixture : IAsyncLifetime
     {
     }
 
-    /// <summary>A server whose own timezone is <paramref name="timezone"/>; null keeps the image's UTC.</summary>
-    protected ClickHouseFixture(string? timezone)
+    /// <summary>A server whose own timezone is <paramref name="timezone"/>; null keeps the image's UTC.
+    /// <paramref name="manageUsers"/> lets the fixture's user create other users, for a test that needs
+    /// one with settings of its own.</summary>
+    protected ClickHouseFixture(string? timezone, bool manageUsers = false)
     {
         var builder = new ContainerBuilder(ComposeImages.For("clickhouse/clickhouse-server"))
             .WithEnvironment("CLICKHOUSE_USER", User)
             .WithEnvironment("CLICKHOUSE_PASSWORD", Password)
+            .WithEnvironment("CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT", manageUsers ? "1" : "0")
             .WithPortBinding(8123, true)
             .WithWaitStrategy(Wait.ForUnixContainer()
                 .UntilHttpRequestIsSucceeded(r => r.ForPort(8123).ForPath("/ping")));

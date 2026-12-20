@@ -5,6 +5,7 @@ import { renderWithIntl } from "@/src/test-utils/render-with-intl";
 
 const linearMock = vi.fn();
 vi.mock("@/src/api/generated/condux", () => ({ useGetLinearProject: () => linearMock() }));
+vi.mock("./release-health", () => ({ ReleaseHealth: () => null }));
 // The panels are tested where they live; here only which tab exists and which one opens matters.
 vi.mock("@/src/linear/linear-tab", () => ({ LinearTab: () => <p>linear panel</p> }));
 vi.mock("@/src/settings/repositories", () => ({ Repositories: () => <p>github panel</p> }));

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Built from the repo root (see deploy/docker-compose.yml `web` context) because the dashboard depends
 # on the @condux/brand workspace package, so the build needs the pnpm workspace, not just web/.
-FROM node:22.23.4-alpine AS build
+FROM node:22.23.5-alpine AS build
 WORKDIR /app
 RUN corepack enable
 
@@ -70,9 +70,12 @@ RUN --mount=type=secret,id=condux_release_token \
     CONDUX_RELEASE_TOKEN="$(cat /run/secrets/condux_release_token 2>/dev/null || true)" \
     pnpm --filter @condux/web build
 
-FROM node:22.23.4-alpine AS run
+FROM node:22.23.5-alpine AS run
 WORKDIR /app
-RUN corepack enable
+# The image that ships takes Alpine's security updates at build, since the node image can trail an
+# Alpine fix by weeks (CVE-2026-124747 in BusyBox sat in it after Alpine had shipped the fix). Only this
+# stage: the build stage never runs in production.
+RUN apk upgrade --no-cache && corepack enable
 ENV NODE_ENV=production
 # The built workspace (web/.next, the linked brand package, node_modules) as produced above.
 COPY --from=build /app ./

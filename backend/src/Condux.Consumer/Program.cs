@@ -88,5 +88,9 @@ builder.Services.AddTransient<WeeklySummaryComposer>();
 builder.Services.AddSingleton<WeeklySummaryMailer>();
 builder.Services.AddHostedService<WeeklySummaryWorker>();
 
+// A push monitor's heartbeat from the drain loop, off unless its URL is set; see DrainHeartbeat.
+builder.Services.AddSingleton(sp => DrainHeartbeat.Create(
+    builder.Configuration, sp.GetRequiredService<ILogger<DrainHeartbeat>>()));
+builder.Services.AddSingleton<EventGrouping>();
 builder.Services.AddHostedService<ConsumerWorker>();
 builder.Build().Run();

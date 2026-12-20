@@ -14,8 +14,10 @@ public static class ProjectObjectKeys
 
     public const string DebugFiles = "debug-files/";
 
+    public const string ProguardMappings = "proguard-mappings/";
+
     /// <summary>Every root an upload writes under.</summary>
-    public static readonly IReadOnlyList<string> Roots = [SourceMaps, DebugFiles];
+    public static readonly IReadOnlyList<string> Roots = [SourceMaps, DebugFiles, ProguardMappings];
 
     /// <summary>The prefix holding one project's objects of one kind, ending in a separator so that
     /// project 1 never matches project 12.</summary>

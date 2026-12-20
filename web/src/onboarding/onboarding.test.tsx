@@ -24,6 +24,7 @@ const useListKeysMock = vi.fn();
 vi.mock("@/src/api/generated/condux", () => ({
   useCreateProject: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
   getListProjectsQueryKey: () => ["projects"],
+  getListProjectSummariesQueryKey: () => ["summaries"],
   useLinkRepo: () => ({ mutate: vi.fn(), isPending: false }),
   getListReposQueryKey: () => ["repos"],
   useListRepos: () => useListReposMock(),

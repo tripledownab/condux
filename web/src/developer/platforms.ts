@@ -418,7 +418,23 @@ flutter build ipa --release --obfuscate --split-debug-info=build/symbols \\
     for map in build/symbols/obfuscation-map-*.json; do
       [ -f "$map" ] || continue
       grep -qxF "$map" build/symbols/maps-uploaded 2>/dev/null || { echo "$map was saved but not uploaded"; exit 1; }
-    done`,
+    done
+    # R8 renames the Android build's own Java and Kotlin classes. Its mapping goes up gzipped, named by the
+    # release and dist the app's events carry: <applicationId>@<versionName>+<versionCode> and the versionCode,
+    # which Flutter takes from pubspec.yaml's version (versionCode 1 when it has no +) unless the build passed
+    # --build-name or --build-number. Replace your.application.id with the app's id. A build with a
+    # flavor writes its mapping under the flavor's name, as in mapping/prodRelease/mapping.txt.
+    mapping=build/app/outputs/mapping/release/mapping.txt
+    if [ -f "$mapping" ]; then
+      version=$(sed -n 's/^version: *\\([^ #]*\\).*/\\1/p' pubspec.yaml)
+      name=\${version%%+*}; code=\${version#*+}; [ "$code" != "$version" ] || code=1
+      query=$(jq -rn --arg r "your.application.id@$name+$code" --arg d "$code" \\
+        '"release=\\($r | @uri)&dist=\\($d | @uri)"')
+      gzip -c "$mapping" > build/mapping.txt.gz
+      curl --fail --silent --show-error --retry 5 \\
+        -H "Authorization: Bearer $CONDUX_RELEASE_TOKEN" --data-binary @build/mapping.txt.gz \\
+        "https://app.condux.ai/api/proguard-mappings?$query"
+    fi`,
       },
     ],
   },

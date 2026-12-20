@@ -488,6 +488,62 @@
         }
       }
     },
+    "/api/projects/{projectId}/release-health": {
+      "get": {
+        "tags": [
+          "Releases"
+        ],
+        "operationId": "listReleaseHealth",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "release",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseHealthResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{projectId}/views": {
       "get": {
         "tags": [
@@ -1076,6 +1132,40 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/ProjectRecord"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orgs/{orgId}/projects/summaries": {
+      "get": {
+        "tags": [
+          "Provisioning"
+        ],
+        "operationId": "listProjectSummaries",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectSummary"
                   }
                 }
               }
@@ -2332,6 +2422,63 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DartSymbolMapResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/proguard-mappings": {
+      "post": {
+        "tags": [
+          "DebugFiles"
+        ],
+        "operationId": "uploadProguardMapping",
+        "parameters": [
+          {
+            "name": "release",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dist",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "uuid",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProguardMappingResponse"
                 }
               }
             }
@@ -9650,6 +9797,37 @@
           }
         }
       },
+      "ProguardMappingResponse": {
+        "required": [
+          "id",
+          "release",
+          "dist",
+          "uuid",
+          "classes"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "release": {
+            "type": "string"
+          },
+          "dist": {
+            "type": "string"
+          },
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "classes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ProjectRecord": {
         "required": [
           "id",
@@ -9682,6 +9860,29 @@
           "publicId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ProjectSummary": {
+        "required": [
+          "projectId",
+          "unresolvedIssues",
+          "lastSeen"
+        ],
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unresolvedIssues": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },
@@ -9788,6 +9989,96 @@
             "type": "string"
           },
           "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReleaseHealthResponse": {
+        "required": [
+          "releases",
+          "days",
+          "truncated"
+        ],
+        "type": "object",
+        "properties": {
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseHealthRow"
+            }
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ReleaseHealthRow": {
+        "required": [
+          "release",
+          "environment",
+          "sessions",
+          "crashed",
+          "abnormal",
+          "unhandled",
+          "erroredOnly",
+          "users",
+          "crashedUsers",
+          "crashFreeSessions",
+          "crashFreeUsers",
+          "lastSeen"
+        ],
+        "type": "object",
+        "properties": {
+          "release": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "crashed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "abnormal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unhandled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "erroredOnly": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "crashedUsers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "crashFreeSessions": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "crashFreeUsers": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "lastSeen": {
             "type": "string",
             "format": "date-time"
           }
@@ -10507,6 +10798,9 @@
   "tags": [
     {
       "name": "Issues"
+    },
+    {
+      "name": "Releases"
     },
     {
       "name": "Provisioning"

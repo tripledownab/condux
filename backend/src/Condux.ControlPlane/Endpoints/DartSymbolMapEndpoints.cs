@@ -50,7 +50,7 @@ internal static class DartSymbolMapEndpoints
 
                     // Entered with the body already read, so a place is held for the parse and the write and
                     // never for a sender's pace.
-                    var gate = http.RequestServices.GetRequiredService<DartSymbolMapUploadGate>();
+                    var gate = http.RequestServices.GetRequiredService<SymbolMapUploadGate>();
                     if (!gate.TryEnter())
                     {
                         http.Response.Headers.RetryAfter = "5";

@@ -6,5 +6,5 @@
  */
 
 export type AdminSpendRollupParams = {
-days?: number;
+  days?: number;
 };

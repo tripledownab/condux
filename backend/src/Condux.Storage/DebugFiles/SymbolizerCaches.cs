@@ -1,6 +1,6 @@
 using Condux.Core.DebugFiles;
+using Condux.Storage.Caching;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Internal;
 
 namespace Condux.Storage.DebugFiles;
 
@@ -98,11 +98,5 @@ public sealed class SymbolizerCaches : IDisposable
             size += FrameOverhead + 2L * ((frame.Function?.Length ?? 0) + (frame.File?.Length ?? 0));
         }
         return size;
-    }
-
-    // The cache reads its time through this, so a test can move it.
-    private sealed class TimeProviderClock(TimeProvider time) : ISystemClock
-    {
-        public DateTimeOffset UtcNow => time.GetUtcNow();
     }
 }

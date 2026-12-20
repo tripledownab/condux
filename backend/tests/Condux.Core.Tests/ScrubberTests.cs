@@ -37,7 +37,14 @@ public class ScrubberTests
     [InlineData("Authorization", true)]
     [InlineData("X-Api-Key", true)]
     [InlineData("password", true)]
+    [InlineData("cookies", true)]
+    [InlineData("ip_address", true)]
+    [InlineData("client.address", true)]
+    [InlineData("X-Forwarded-For", true)]
+    [InlineData("X-Real-IP", true)]
     [InlineData("user_id", false)]
+    [InlineData("address", false)]
+    [InlineData("description", false)]
     public void FlagsSensitiveKeys(string key, bool expected) =>
         Assert.Equal(expected, Scrubber.IsSensitiveKey(key));
 }

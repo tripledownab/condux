@@ -22,7 +22,7 @@ public sealed class SymbolicationMetrics
 
     /// <summary>The <c>pass</c> a failure is counted under.</summary>
     public const string SourceMapPass = "source-map", NativePass = "native", DartTypesPass = "dart-types",
-        EventPass = "event";
+        ProguardPass = "proguard", EventPass = "event";
 
     private readonly Counter<long> _responses;
     private readonly Histogram<double> _duration;

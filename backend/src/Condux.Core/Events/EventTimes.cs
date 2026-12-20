@@ -36,6 +36,18 @@ public static class EventTimes
     internal static readonly long MinStorableMs = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
     internal static readonly long MaxStorableMs = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
+    /// <summary>How far the sender's clock is off, in milliseconds to add to a time it claims: the gap
+    /// between <paramref name="receivedAt"/> and its envelope's <paramref name="sentAtUnixMs"/> when that is
+    /// at least <see cref="MinClockDrift"/>, and 0 when it is smaller (network delay) or the envelope did not
+    /// say (0). Shared by events and release-health sessions, which Sentry corrects alike.</summary>
+    public static long ToClockDrift(DateTimeOffset receivedAt, long sentAtUnixMs)
+    {
+        var received = receivedAt.ToUnixTimeMilliseconds();
+        return sentAtUnixMs != 0 && Math.Abs(received - sentAtUnixMs) >= (long)MinClockDrift.TotalMilliseconds
+            ? received - sentAtUnixMs
+            : 0;
+    }
+
     /// <summary>
     /// The event as it is filed: shifted by the sender's clock drift when <paramref name="sentAtUnixMs"/>
     /// shows one (0 means the envelope did not say), then bounded by <see cref="ToFiledTime"/>, with every
@@ -43,10 +55,7 @@ public static class EventTimes
     /// </summary>
     public static Event ToFiledEvent(Event e, DateTimeOffset receivedAt, int retentionDays, long sentAtUnixMs)
     {
-        var received = receivedAt.ToUnixTimeMilliseconds();
-        var drift = sentAtUnixMs != 0 && Math.Abs(received - sentAtUnixMs) >= (long)MinClockDrift.TotalMilliseconds
-            ? received - sentAtUnixMs
-            : 0;
+        var drift = ToClockDrift(receivedAt, sentAtUnixMs);
         // 0 is the parser's only spelling of absent. A negative time is a time, if an implausible one, and
         // the bounds file it at receipt as a correction like any other.
         var claimed = e.TimestampUnixMs;

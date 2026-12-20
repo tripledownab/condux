@@ -3,13 +3,13 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
     <!-- Pin past the advisories in System.Security.Cryptography.Xml, which the SAML library pulls in
          transitively (GHSA-r955-8q5j-3h83, -7hqp-7c5m-4vq6 and -c399-9853-6jmj are patched in 10.0.13).
          The ControlPlane itself resolves the framework-provided assembly, so the warning lands only here. -->
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.13" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Condux.ControlPlane/Condux.ControlPlane.csproj" />

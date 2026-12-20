@@ -14,6 +14,7 @@ import { Releases } from "@/src/settings/releases";
 import { Repositories } from "@/src/settings/repositories";
 import { useGithubConnection } from "@/src/settings/use-github-connection";
 import { ProjectTab } from "./project-tab";
+import { ReleaseHealth } from "./release-health";
 
 // The management sections beneath a project's overview card, one per tab, so GitHub, releases, keys and
 // Linear do not crowd a single scroll.
@@ -86,15 +87,16 @@ export function ProjectSections({
   );
 }
 
-// The Releases tab: manual release recording plus the CI release tokens. Recording a release maps a
-// version to a commit, so it needs a linked repository, and linking one needs GitHub connected when the
-// GitHub App is configured; only the record form says so. The section and the tokens always show, since a
-// token also uploads source maps and debug files, which need neither.
+// The Releases tab: each release's health (ADR-0056), manual release recording and the CI release
+// tokens. Recording a release maps a version to a commit, so it needs a linked repository, and linking
+// one needs GitHub connected when the GitHub App is configured; only the record form says so. The section
+// and the tokens always show, since a token also uploads source maps and debug files, which need neither.
 function ReleasesTab({ projectId, canManage }: { projectId: number; canManage: boolean }) {
   const github = useGithubConnection();
   const needsGithub = !github.loading && !github.connected && !github.notConfigured;
   return (
     <div className="flex flex-col gap-8">
+      <ReleaseHealth projectId={projectId} />
       <Releases projectId={projectId} canManage={canManage} needsGithub={needsGithub} />
       <ReleaseTokens projectId={projectId} canManage={canManage} />
     </div>

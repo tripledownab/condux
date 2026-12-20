@@ -21,10 +21,10 @@ public sealed record IssueReceivedRow(string project_id, ulong issue_id, long bu
 /// </summary>
 public sealed class ClickHouseIssueStatsWriter(HttpClient http)
 {
-    public Task InsertAsync(IReadOnlyList<IssueStatsRow> rows, CancellationToken cancellationToken = default) =>
+    public Task<int?> InsertAsync(IReadOnlyList<IssueStatsRow> rows, CancellationToken cancellationToken = default) =>
         ClickHouseInsert.RowsAsync(http, "condux.issue_stats_1h", rows, cancellationToken);
 
-    public Task InsertReceivedAsync(IReadOnlyList<IssueReceivedRow> rows, CancellationToken cancellationToken = default) =>
+    public Task<int?> InsertReceivedAsync(IReadOnlyList<IssueReceivedRow> rows, CancellationToken cancellationToken = default) =>
         ClickHouseInsert.RowsAsync(http, "condux.issue_received_1h", rows, cancellationToken);
 
     /// <summary>A counting row for <paramref name="count"/> events seen at <paramref name="seenAt"/>, in its
