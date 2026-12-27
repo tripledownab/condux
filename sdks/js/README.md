@@ -68,3 +68,37 @@ addBreadcrumb({ message: "job started", category: "worker" });
 
 Everything set here rides every subsequent event; the relay scrubs it at ingest and derives the
 pseudonymous users-affected count from the user fields.
+
+### On a server, one scope per request
+
+A server handles requests concurrently in one process, so a `setUser` written for one request would
+attach that user to whichever request fails next. Run each request in its own scope with
+`withRequestScope`: what is set inside stays with that request across every `await`. What you set at
+startup, outside any request, still rides every event, unless the request clears it: `setUser(null)` or
+a tag set to `null` inside the scope hides the process value for that request.
+
+```js
+import http from "node:http";
+import { captureException, setUser, withRequestScope } from "@condux/node";
+
+http.createServer((req, res) =>
+  withRequestScope(async () => {
+    setUser({ id: await userIdFor(req) });
+    try {
+      await handle(req, res);
+    } catch (error) {
+      await captureException(error, false);
+      res.statusCode = 500;
+      res.end();
+    }
+  }),
+);
+```
+
+The scope follows promises and `await`. A library that queues callbacks and runs them later without
+binding them to the caller's context (see Node's notes on context loss for `AsyncLocalStorage`) can
+lose it. A `setUser` made there falls back to the process state.
+
+The same applies to a queue consumer: one `withRequestScope` per job. Express apps register
+`conduxRequestHandler()` from `@condux/express` instead. Next.js route handlers use
+`withConduxScope` from `@condux/nextjs`.

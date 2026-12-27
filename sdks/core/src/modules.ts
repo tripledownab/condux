@@ -14,6 +14,8 @@
  * surprising: they are a fact about the process, not about the session.
  */
 
+import { sdkState } from "./carrier.ts";
+
 /**
  * The most package entries carried on one event. A large Node tree runs past this, and the cap
  * applies after sorting, so which entries survive is stable across events rather than varying with
@@ -37,8 +39,7 @@ export const MAX_MODULES = 1000;
  */
 export const MODULES_INTERVAL_MS = 15 * 60 * 1000;
 
-let modules: Record<string, string> | undefined;
-let lastAttachedAt: number | undefined;
+// The inventory and its interval live on the shared state (carrier.ts), like the rest of the SDK's.
 
 /**
  * Declare the loaded package versions for subsequent events; null clears them. Sorted and capped
@@ -48,10 +49,11 @@ let lastAttachedAt: number | undefined;
 export function setModules(next: Record<string, string> | null): void {
   // A fresh declaration is news, so let the next event carry it rather than waiting out an interval
   // started by the previous inventory.
-  lastAttachedAt = undefined;
+  const state = sdkState();
+  state.modulesAttachedAt = undefined;
 
   if (next === null) {
-    modules = undefined;
+    state.modules = undefined;
     return;
   }
 
@@ -59,7 +61,7 @@ export function setModules(next: Record<string, string> | null): void {
     .filter(([name, version]) => name.length > 0 && typeof version === "string" && version.length > 0)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, MAX_MODULES);
-  modules = entries.length > 0 ? Object.fromEntries(entries) : undefined;
+  state.modules = entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /**
@@ -68,19 +70,22 @@ export function setModules(next: Record<string, string> | null): void {
  * declared, so an event from a browser keeps its exact previous wire shape.
  */
 export function modulesField(now: number = Date.now()): { modules?: Record<string, string> } {
+  const state = sdkState();
+  const { modules, modulesAttachedAt } = state;
   if (modules === undefined) {
     return {};
   }
-  if (lastAttachedAt !== undefined && now - lastAttachedAt < MODULES_INTERVAL_MS) {
+  if (modulesAttachedAt !== undefined && now - modulesAttachedAt < MODULES_INTERVAL_MS) {
     return {};
   }
 
-  lastAttachedAt = now;
+  state.modulesAttachedAt = now;
   return { modules: { ...modules } };
 }
 
 /** Reset the inventory and its interval. Tests only; a process has one installed tree. */
 export function clearModules(): void {
-  modules = undefined;
-  lastAttachedAt = undefined;
+  const state = sdkState();
+  state.modules = undefined;
+  state.modulesAttachedAt = undefined;
 }

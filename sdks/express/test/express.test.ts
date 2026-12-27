@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type FetchLike, conduxErrorHandler, init } from "../src/index.ts";
+import { type FetchLike, conduxErrorHandler, conduxRequestHandler, init, setUser } from "../src/index.ts";
 
 const DSN = "http://pub123@relay.test/7";
 
@@ -146,4 +146,67 @@ test("statusCode alone is enough, since not every thrower sets both", async () =
   await flush();
 
   assert.equal(last().exception.values[0].value, "a real fault");
+});
+
+// The middleware chain as Express runs it: conduxRequestHandler, then a route that sets the user, awaits
+// and fails, then conduxErrorHandler. Six at once, finishing in the reverse of the order they started.
+test("conduxRequestHandler keeps each concurrent request's user on its own error", async () => {
+  const sent: string[] = [];
+  const fetch: FetchLike = async (_url, request) => {
+    sent.push(request.body);
+    return { status: 202, headers: { get: () => null } };
+  };
+  init({ dsn: DSN, fetch, sendModules: false });
+
+  const users = ["u-1", "u-2", "u-3", "u-4", "u-5", "u-6"];
+  const scopes = conduxRequestHandler();
+  const errors = conduxErrorHandler();
+  await Promise.all(
+    users.map(
+      (id, index) =>
+        new Promise<void>((done) => {
+          const req = { method: "GET", originalUrl: `/orders/${id}` };
+          scopes(req, {}, async () => {
+            setUser({ id });
+            await new Promise((resolve) => setTimeout(resolve, 30 - index * 5));
+            errors(new Error(`failure for ${id}`), req, {}, () => done());
+          });
+        }),
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  const events = sent.map((body) => JSON.parse(body));
+  assert.equal(events.length, users.length);
+  for (const event of events) {
+    assert.equal(event.user.id, event.exception.values[0].value.replace("failure for ", ""));
+  }
+});
+
+// An app registers conduxRequestHandler and a router registers it again: the router's handler joins the
+// app's scope, so what app-level middleware set (the signed-in user) still reaches the route's error.
+test("a second conduxRequestHandler in one request joins the first scope", async () => {
+  const sent: string[] = [];
+  const fetch: FetchLike = async (_url, request) => {
+    sent.push(request.body);
+    return { status: 202, headers: { get: () => null } };
+  };
+  init({ dsn: DSN, fetch, sendModules: false });
+
+  const app = conduxRequestHandler();
+  const router = conduxRequestHandler();
+  const errors = conduxErrorHandler();
+  const req = { method: "GET", originalUrl: "/admin/orders" };
+  await new Promise<void>((done) => {
+    app(req, {}, () => {
+      setUser({ id: "signed-in" });
+      router(req, {}, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        errors(new Error("route failed"), req, {}, () => done());
+      });
+    });
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.deepEqual(JSON.parse(sent[0]).user, { id: "signed-in" });
 });

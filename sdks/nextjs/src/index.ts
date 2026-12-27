@@ -21,8 +21,11 @@ import {
   init as initServer,
 } from "@condux/core";
 import { type BrowserOptions, init as initBrowser } from "@condux/browser";
+import { nextjsState } from "./carrier.ts";
 import { collectServerModules } from "./modules.ts";
+import { inScopeOf, installNextScopeStore } from "./request-scope.ts";
 
+export { withConduxScope } from "./request-scope.ts";
 export { conduxTunnelRoute } from "./tunnel.ts";
 export {
   addBreadcrumb,
@@ -51,8 +54,6 @@ export type {
  * Node and Edge runtimes). Reads the DSN from options or `CONDUX_DSN`; stays inert if neither is set, so
  * it never crashes a build that has not been configured yet.
  */
-let serverInitialized = false;
-
 export function register(options: Partial<ConduxOptions> = {}): void {
   const dsn = options.dsn ?? process.env.CONDUX_DSN;
   if (!dsn) {
@@ -64,7 +65,8 @@ export function register(options: Partial<ConduxOptions> = {}): void {
     environment: options.environment ?? process.env.NODE_ENV,
     release: options.release ?? process.env.CONDUX_RELEASE,
   });
-  serverInitialized = true;
+  nextjsState().serverInitialized = true;
+  installNextScopeStore();
   collectServerModules();
 }
 
@@ -87,9 +89,9 @@ interface NextErrorContext {
  * `export const onRequestError = captureRequestError`.
  *
  * The request and context Next supplies ride along, so a server event says which URL and route failed
- * instead of only what threw. They are passed per event rather than through setTag / setContext: the
- * ambient scope is module state, and a server handles requests concurrently, so one request's route
- * would end up on another request's event.
+ * instead of only what threw. They are passed per event rather than through setTag / setContext, so
+ * they belong to this error whatever scope it is reported in. A handler wrapped in `withConduxScope`
+ * contributes its own user, tags and breadcrumbs.
  *
  * `request.headers` is available here and deliberately ignored. It carries cookies and authorization,
  * and while the relay scrubs sensitive keys at ingest, not sending them at all is the stronger
@@ -101,13 +103,14 @@ export async function captureRequestError(
   request?: NextRequest,
   context?: NextErrorContext,
 ): Promise<void> {
-  // Next fires onRequestError regardless of configuration; stay silent (never throw) until register ran.
-  if (!serverInitialized || isCallerCaused(error, context)) {
-    return;
-  }
-  await captureException(error, false, {
-    ...requestFields(request),
-    ...routeTags(context),
+  // In the failing request's own scope when withConduxScope recorded one, so its user is the one reported.
+  // The record is taken even when nothing is reported, so a reused error cannot carry it to a later one.
+  await inScopeOf(error, async () => {
+    // Next fires onRequestError regardless of configuration; stay silent (never throw) until register ran.
+    if (!nextjsState().serverInitialized || isCallerCaused(error, context)) {
+      return;
+    }
+    await captureException(error, false, { ...requestFields(request), ...routeTags(context) });
   });
 }
 

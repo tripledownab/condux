@@ -21,8 +21,18 @@ module Condux
 
     # Thread.current[] is FIBER-local in Ruby, unlike thread_variable_get which is thread-local. Fiber
     # local is what this wants: it isolates Puma's threads and also Falcon's fibers, where several
-    # requests share one thread and a thread-local would let them see each other's user.
+    # requests share one thread and a thread-local would let them see each other's user. Nothing copies
+    # it implicitly, so a value there was put there on purpose: by the request itself or by code that
+    # hands the request on, as Rails' ActionController::Live copies a request thread's locals.
     STATE_KEY = :condux_request_scope
+
+    # Ruby 3.2 added fiber storage (Fiber[]), which every fiber and thread copies from the one that starts
+    # it. It cannot carry the request's data: a pool worker or an Async task first started inside one
+    # request goes on to run work for others, which nothing tells apart. It carries only a mark
+    # that the code descends from a request, so such code gets an empty scope of its own (request_state)
+    # rather than writing the process scope, where its user would ride every later event.
+    INHERITED_STORAGE = Fiber.respond_to?(:[])
+    DESCENDANT_KEY = :condux_request_descendant
 
     @mutex = Mutex.new
     @user = nil
@@ -36,19 +46,35 @@ module Condux
       # job, which has the same problem of many in flight at once.
       def request
         previous = Thread.current[STATE_KEY]
-        Thread.current[STATE_KEY] = { user: nil, tags: {}, contexts: {}, breadcrumbs: [] }
+        previous_mark = Fiber[DESCENDANT_KEY] if INHERITED_STORAGE
+        Thread.current[STATE_KEY] = new_request_state
+        Fiber[DESCENDANT_KEY] = true if INHERITED_STORAGE
         yield
       ensure
         # Always restore. Puma reuses threads, so state left behind is handed to the next request that
         # worker picks up, which is the exact leak this exists to prevent. Restoring the previous value
         # rather than clearing keeps nesting honest.
         Thread.current[STATE_KEY] = previous
+        Fiber[DESCENDANT_KEY] = previous_mark if INHERITED_STORAGE
+      end
+
+      # A request state with no :user key inherits the process user. A nil :user, tag or context in it
+      # is an explicit clear, kept so that it hides the process value for that request: otherwise a user
+      # set outside any request (middleware inserted in the wrong place) would ride every request that
+      # tried to clear it.
+      def new_request_state
+        { tags: {}, contexts: {}, breadcrumbs: [] }
       end
 
       # Nil when no request is in flight, so writes fall through to process state and a boot-time
-      # set_tag behaves exactly as it did before request scopes existed.
+      # set_tag behaves exactly as it did before request scopes existed. Code that descends from a request
+      # but holds none of its own gets a fresh empty state on every call: what it sets is dropped and what
+      # it captures carries no request's user.
       def request_state
-        Thread.current[STATE_KEY]
+        state = Thread.current[STATE_KEY]
+        return state if state
+
+        new_request_state if INHERITED_STORAGE && Fiber[DESCENDANT_KEY]
       end
       # Attach the signed-in user (id/email/username) to subsequent events; nil clears. Inside a request
       # scope this applies to that request alone; outside one it is process wide.
@@ -64,7 +90,7 @@ module Condux
       def set_tag(key, value)
         state = request_state
         if state
-          value.nil? ? state[:tags].delete(key.to_s) : state[:tags][key.to_s] = value
+          state[:tags][key.to_s] = value
           return
         end
 
@@ -82,7 +108,7 @@ module Condux
         value = context&.transform_keys(&:to_s)
         state = request_state
         if state
-          value.nil? ? state[:contexts].delete(name.to_s) : state[:contexts][name.to_s] = value
+          state[:contexts][name.to_s] = value
           return
         end
 
@@ -116,11 +142,12 @@ module Condux
         end
       end
 
-      # Reset all ambient state (tests, or a full sign-out). Clears the request scope when one is active.
+      # Reset all ambient state. Inside a request scope it resets only that scope, which then inherits the
+      # process values again; to sign a user out of a request, set the user to nil instead.
       def clear
         state = request_state
         if state
-          state.replace(user: nil, tags: {}, contexts: {}, breadcrumbs: [])
+          state.replace(new_request_state)
           return
         end
 
@@ -136,16 +163,17 @@ module Condux
       # unenriched event keeps its exact wire shape. Breadcrumbs use the Sentry {"values" => []} envelope.
       #
       # The request scope layers OVER the process state rather than replacing it, so a request keeps the
-      # deployment-wide tags while overriding the ones it sets itself.
+      # deployment-wide tags while overriding the ones it sets itself. A request's clear hides the
+      # process value.
       def fields
         state = request_state || {}
         process = @mutex.synchronize do
           { user: @user&.dup, tags: @tags.dup, contexts: @contexts.dup, breadcrumbs: @breadcrumbs.dup }
         end
 
-        user = state[:user] || process[:user]
-        tags = process[:tags].merge(state[:tags] || {})
-        contexts = process[:contexts].merge(state[:contexts] || {})
+        user = state.key?(:user) ? state[:user] : process[:user]
+        tags = process[:tags].merge(state[:tags] || {}).compact
+        contexts = process[:contexts].merge(state[:contexts] || {}).compact
         # Concatenated, not merged: the trail is a sequence, and the process-level crumbs genuinely
         # happened before the ones recorded during the request.
         breadcrumbs = (process[:breadcrumbs] + (state[:breadcrumbs] || [])).last(MAX_BREADCRUMBS)

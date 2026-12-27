@@ -1,19 +1,39 @@
 /**
  * Condux SDK for Express — report errors to a Condux relay.
  *
- * A thin adapter over the isomorphic `@condux/node` core: an error-handling middleware that reports every
- * error reaching Express's error pipeline (as unhandled, since it escaped the route) and passes it on, so
- * your own error handling still runs. Configure delivery with the core `init`, then register the handler
- * last. Single-file on purpose: the tests run the `.ts` source under Node's type-stripping, which the plain
- * `tsc` build also emits, and neither tolerates a relative `.ts` import.
+ * A thin adapter over `@condux/node`: a request middleware that gives each request its own enrichment
+ * scope plus an error-handling middleware that reports every error reaching Express's error pipeline (as
+ * unhandled, since it escaped the route) and passes it on, so your own error handling still runs.
+ * Configure delivery with the core `init`, register `conduxRequestHandler()` first and
+ * `conduxErrorHandler()` last. Single-file on purpose: the tests run the `.ts` source under Node's
+ * type-stripping, which the plain `tsc` build also emits. Neither tolerates a relative `.ts` import.
  */
 
 export * from "@condux/node";
 
-import { captureException } from "@condux/node";
+import { captureException, joinRequestScope } from "@condux/node";
 
 /** Express's `next` callback: forwards to the next (error) middleware, or the default handler. */
 type Next = (err?: unknown) => void;
+
+/**
+ * Express middleware that gives each request its own enrichment scope. Register it **before your
+ * routes**, so a `setUser` or `setTag` inside a route attaches to that request's errors alone:
+ *
+ * ```ts
+ * app.use(conduxRequestHandler());
+ * // ...routes...
+ * app.use(conduxErrorHandler());
+ * ```
+ *
+ * Without it those calls write the process-wide scope. A server handles requests concurrently, so one
+ * request's user attaches to another request's error.
+ */
+export function conduxRequestHandler(): (req: unknown, res: unknown, next: Next) => void {
+  // Everything Express runs from `next()` here runs inside the scope, along with everything those
+  // handlers await and the error middleware. A router that registers it again joins the app's scope.
+  return (_req, _res, next) => joinRequestScope(() => next());
+}
 
 /** The slice of an Express request this reads. Narrowed rather than typed as Express's own Request, so
  * the package keeps no dependency on express itself. */
@@ -76,8 +96,8 @@ function isCallerCaused(error: unknown): boolean {
 export function conduxErrorHandler(): (err: unknown, req: unknown, res: unknown, next: Next) => void {
   return (err, req, _res, next) => {
     if (!isCallerCaused(err)) {
-      // The request rides along per event rather than through setTag: the scope is module state, and a
-      // server handles requests concurrently, so one request's URL would attach to another's event.
+      // The request rides along per event rather than through setTag, so it is right even in an app that
+      // has not registered conduxRequestHandler and so shares one scope across concurrent requests.
       const request = describe(req);
       void captureException(err, false, Object.keys(request).length > 0 ? { request } : {});
     }

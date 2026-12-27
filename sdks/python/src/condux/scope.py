@@ -42,8 +42,11 @@ _breadcrumbs: list = []
 _request_state: ContextVar[Optional[Dict[str, Any]]] = ContextVar("condux_request_scope", default=None)
 
 
+# A request scope with no "user" key inherits the process user. In its tags and contexts a None is an
+# explicit clear, kept so that it hides the process value for that request: otherwise a user set outside
+# any request (middleware registered in the wrong order) would ride every request that tried to clear it.
 def _new_state() -> Dict[str, Any]:
-    return {"user": None, "tags": {}, "contexts": {}, "breadcrumbs": []}
+    return {"tags": {}, "contexts": {}, "breadcrumbs": []}
 
 
 @contextmanager
@@ -78,21 +81,24 @@ def set_user(user: Optional[Dict[str, str]]) -> None:
 def set_tag(key: str, value: Optional[str]) -> None:
     """Attach a tag to subsequent events; None removes it."""
     state = _request_state.get()
-    tags = _tags if state is None else state["tags"]
-    if value is None:
-        tags.pop(key, None)
+    if state is not None:
+        state["tags"][key] = value
+    elif value is None:
+        _tags.pop(key, None)
     else:
-        tags[key] = value
+        _tags[key] = value
 
 
 def set_context(name: str, context: Optional[Dict[str, Any]]) -> None:
     """Attach a named context object to subsequent events; None removes it."""
     state = _request_state.get()
-    contexts = _contexts if state is None else state["contexts"]
-    if context is None:
-        contexts.pop(name, None)
+    copied = dict(context) if context is not None else None
+    if state is not None:
+        state["contexts"][name] = copied
+    elif copied is None:
+        _contexts.pop(name, None)
     else:
-        contexts[name] = dict(context)
+        _contexts[name] = copied
 
 
 def add_breadcrumb(
@@ -123,10 +129,13 @@ def add_breadcrumb(
 
 
 def clear_scope() -> None:
-    """Reset all ambient state (tests, or a full sign-out). Clears the request scope when one is active."""
+    """Reset all ambient state. Inside a request scope it resets only that scope, which then inherits the
+    process values again; to sign a user out of a request, call ``set_user(None)`` instead.
+    """
     global _user
     state = _request_state.get()
     if state is not None:
+        state.clear()
         state.update(_new_state())
         return
     _user = None
@@ -140,13 +149,15 @@ def scope_fields() -> Dict[str, Any]:
     unenriched event keeps its exact wire shape. Breadcrumbs use the Sentry ``{"values": []}`` envelope.
 
     The request scope layers over the process state rather than replacing it, so a request keeps the
-    deployment-wide tags while overriding the ones it sets itself.
+    deployment-wide tags while overriding the ones it sets itself. A request's clear hides the process value.
     """
     state = _request_state.get() or {}
 
-    user = state.get("user") or _user
-    tags = {**_tags, **state.get("tags", {})}
-    contexts = {**_contexts, **state.get("contexts", {})}
+    user = state["user"] if "user" in state else _user
+    tags = {key: value for key, value in {**_tags, **state.get("tags", {})}.items() if value is not None}
+    contexts = {
+        name: value for name, value in {**_contexts, **state.get("contexts", {})}.items() if value is not None
+    }
     # Concatenated, not merged: the trail is a sequence, and the process-level crumbs genuinely happened
     # before the ones recorded during the request.
     breadcrumbs = [*_breadcrumbs, *state.get("breadcrumbs", [])][-MAX_BREADCRUMBS:]

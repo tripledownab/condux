@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { ViewerIntlProvider } from "@/src/components/viewer-intl-provider";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -41,7 +41,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // The active locale and its catalog come from the next-intl request config (i18n/request.ts). The
-  // client provider hands the messages to every client component below.
+  // client provider hands them to every client component below, in the viewer's own time zone.
   const locale = await getLocale();
   const messages = await getMessages();
 
@@ -60,9 +60,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         suppressHydrationWarning
         className="bg-background text-foreground font-sans antialiased"
       >
-        <NextIntlClientProvider locale={locale} messages={messages}>
+        <ViewerIntlProvider locale={locale} messages={messages}>
           <Providers>{children}</Providers>
-        </NextIntlClientProvider>
+        </ViewerIntlProvider>
       </body>
     </html>
   );

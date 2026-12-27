@@ -17,7 +17,18 @@ export type {
 export { sendEvent } from "./transport.ts";
 export { normalizeFramePath } from "./stack.ts";
 export { captureException, captureMessage, init } from "./client.ts";
-export { addBreadcrumb, clearScope, setContext, setTag, setUser } from "./scope.ts";
+export {
+  addBreadcrumb,
+  clearScope,
+  getRequestScope,
+  installRequestScopeStore,
+  joinRequestScope,
+  setContext,
+  setRequestScopeStore,
+  setTag,
+  setUser,
+  withRequestScope,
+} from "./scope.ts";
 export { clearModules, setModules } from "./modules.ts";
-export type { Breadcrumb, ConduxUser } from "./scope.ts";
+export type { Breadcrumb, ConduxUser, RequestScopeStore, ScopeState } from "./scope.ts";
 export { parseDsn } from "./dsn.ts";

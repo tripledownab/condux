@@ -18,10 +18,11 @@ namespace Condux.Sdk;
 /// server handles requests concurrently, so one request's user would attach to another request's error.
 /// That is worse than reporting no user, because it is confidently wrong and points an investigation at
 /// the wrong customer. The middleware opens a scope per request, so a SetUser in a controller stays in
-/// that request. Every member is safe to call from any thread.
+/// that request. Every member is safe to call from any thread, including from tasks a request starts
+/// (<c>Task.Run</c>, <c>Parallel.ForEach</c>), which share that request's scope.
 /// </para>
 /// </remarks>
-public static class ConduxScope
+public static partial class ConduxScope
 {
     /// <summary>The trail length kept: newest wins, so a long-lived process drops the oldest crumbs
     /// rather than growing without bound.</summary>
@@ -40,16 +41,6 @@ public static class ConduxScope
     // Null means no request is in flight, so writes fall through to the process state above. That
     // fallback is what keeps a startup-time SetTag working exactly as it did before request scopes.
     private static readonly AsyncLocal<RequestState?> Current = new();
-
-    // Each request gets its own instance, and only that request's logical flow can reach it, so it needs
-    // no lock of its own. The process state below is shared and keeps Gate.
-    private sealed class RequestState
-    {
-        public ConduxUser? User;
-        public readonly Dictionary<string, string> Tags = [];
-        public readonly Dictionary<string, IReadOnlyDictionary<string, object?>> Contexts = [];
-        public readonly List<Breadcrumb> Trail = [];
-    }
 
     /// <summary>
     /// Isolate enrichment to one request: anything set inside is visible only to events captured inside.
@@ -73,7 +64,7 @@ public static class ConduxScope
     {
         if (Current.Value is { } request)
         {
-            request.User = user;
+            request.SetUser(user);
             return;
         }
 
@@ -88,14 +79,7 @@ public static class ConduxScope
     {
         if (Current.Value is { } request)
         {
-            if (value is null)
-            {
-                request.Tags.Remove(key);
-            }
-            else
-            {
-                request.Tags[key] = value;
-            }
+            request.SetTag(key, value);
             return;
         }
 
@@ -117,14 +101,7 @@ public static class ConduxScope
     {
         if (Current.Value is { } request)
         {
-            if (context is null)
-            {
-                request.Contexts.Remove(name);
-            }
-            else
-            {
-                request.Contexts[name] = new Dictionary<string, object?>(context);
-            }
+            request.SetContext(name, context is null ? null : new Dictionary<string, object?>(context));
             return;
         }
 
@@ -164,11 +141,7 @@ public static class ConduxScope
 
         if (Current.Value is { } request)
         {
-            request.Trail.Add(crumb);
-            if (request.Trail.Count > MaxBreadcrumbs)
-            {
-                request.Trail.RemoveRange(0, request.Trail.Count - MaxBreadcrumbs);
-            }
+            request.AddBreadcrumb(crumb);
             return;
         }
 
@@ -182,16 +155,14 @@ public static class ConduxScope
         }
     }
 
-    /// <summary>Reset all ambient state (tests, or a full sign-out). Clears the request scope when one
-    /// is active, leaving the process state alone.</summary>
+    /// <summary>Reset all ambient state. Inside a request scope it resets only that scope, which then
+    /// inherits the process values again; to sign a user out of a request, call
+    /// <c>SetUser(null)</c> instead.</summary>
     public static void Clear()
     {
         if (Current.Value is { } request)
         {
-            request.User = null;
-            request.Tags.Clear();
-            request.Contexts.Clear();
-            request.Trail.Clear();
+            request.Clear();
             return;
         }
 
@@ -202,54 +173,6 @@ public static class ConduxScope
             Contexts.Clear();
             Trail.Clear();
         }
-    }
-
-    // The scope's contribution to an event, holding only the parts that are actually set: the payload
-    // omits nulls, so an unenriched event keeps its exact wire shape. Snapshotted under the lock, because
-    // another thread may enrich while this event serializes.
-    // The request scope layers OVER the process state rather than replacing it, so a request keeps the
-    // deployment-wide tags while overriding the ones it sets itself.
-    internal static ScopeFields Fields()
-    {
-        var request = Current.Value;
-
-        ConduxUser? user;
-        Dictionary<string, string> tags;
-        Dictionary<string, IReadOnlyDictionary<string, object?>> contexts;
-        List<Breadcrumb> trail;
-        lock (Gate)
-        {
-            user = currentUser;
-            tags = new Dictionary<string, string>(Tags);
-            contexts = new Dictionary<string, IReadOnlyDictionary<string, object?>>(Contexts);
-            trail = [.. Trail];
-        }
-
-        if (request is not null)
-        {
-            user = request.User ?? user;
-            foreach (var (key, value) in request.Tags)
-            {
-                tags[key] = value;
-            }
-            foreach (var (name, value) in request.Contexts)
-            {
-                contexts[name] = value;
-            }
-            // Concatenated, not merged: the trail is a sequence, and the process-level crumbs genuinely
-            // happened before the ones recorded during the request.
-            trail.AddRange(request.Trail);
-            if (trail.Count > MaxBreadcrumbs)
-            {
-                trail.RemoveRange(0, trail.Count - MaxBreadcrumbs);
-            }
-        }
-
-        return new ScopeFields(
-            user,
-            tags.Count > 0 ? tags : null,
-            contexts.Count > 0 ? contexts : null,
-            trail.Count > 0 ? new BreadcrumbEnvelope { Values = [.. trail] } : null);
     }
 }
 
@@ -263,10 +186,3 @@ public sealed record ConduxUser
 
     public string? Username { get; init; }
 }
-
-// The scope snapshot a single event is built from.
-internal readonly record struct ScopeFields(
-    ConduxUser? User,
-    IReadOnlyDictionary<string, string>? Tags,
-    IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>>? Contexts,
-    BreadcrumbEnvelope? Breadcrumbs);

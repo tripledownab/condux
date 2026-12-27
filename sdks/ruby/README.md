@@ -55,7 +55,7 @@ Condux.set_context("job", { "queue" => "billing", "attempt" => 3 })
 Condux.add_breadcrumb("charge.started", category: "billing")
 ```
 
-The breadcrumb trail keeps the most recent 30 entries. `Condux.clear_scope` resets everything.
+The breadcrumb trail keeps the most recent 30 entries. `Condux.clear_scope` resets everything; inside a request scope it resets only that request.
 
 ### In a server, scope one request at a time
 
@@ -65,7 +65,8 @@ attach that user to a different request's error. That is worse than reporting no
 confidently wrong.
 
 `Condux.request_scope` isolates it. Anything set inside belongs to that request alone, layered over the
-process-wide values:
+process-wide values. A clear inside it (`set_user(nil)`, a tag set to `nil`) hides the process value for
+that request:
 
 ```ruby
 Condux.request_scope do
@@ -75,9 +76,15 @@ end
 ```
 
 **The Rack middleware below does this for you**, so a `set_user` in a Rails controller is already
-isolated. Call it directly around background jobs, which have the same problem. It uses
-`Thread.current[]`, which is fiber-local in Ruby, so it isolates Puma's threads and Falcon's fibers
-alike.
+isolated. Call it directly around background jobs, which have the same problem. The scope lives in
+`Thread.current[]`, which is fiber-local, so Puma's threads and Falcon's request fibers stay apart. A
+thread given the request's thread locals (as Rails' `ActionController::Live` does) shares it. On Ruby 3.2
+and later, any other fiber, thread or Async task a request starts gets an empty scope of its own: it never
+reports the request's user, even if it later runs work for another request. What it sets is dropped
+rather than added to every later event. Wrap such work in `Condux.request_scope` and set the user there.
+That includes ActionCable's channel code, whose threads start inside the `/cable` request. Without fiber
+storage (Ruby before 3.2, unless a gem such as `fiber-storage` adds it) a child fiber or thread is plain
+code outside any request.
 
 Detail belonging to a single event can skip the scope entirely:
 

@@ -16,8 +16,8 @@ import java.util.Map;
  * through capture calls. The relay already scrubs all of these at ingest and derives the pseudonymous
  * users-affected key from the user fields.
  *
- * <p>The scope is process wide, like every other Condux SDK, so it applies whichever client reports, and
- * synchronized because a JVM app captures from many threads.
+ * <p>The process scope applies whichever client reports and is synchronized because a JVM app captures
+ * from many threads. {@link #beginRequest()} layers a scope for one request over it.
  *
  * <pre>{@code
  * ConduxScope.setUser(Map.of("id", "1042", "email", "dev@example.com")); // null clears
@@ -40,8 +40,11 @@ public final class ConduxScope {
     private static final ThreadLocal<RequestState> CURRENT = new ThreadLocal<>();
 
     // Reachable only from its own request's thread, so it needs no lock of its own. The process state
-    // below is shared and keeps LOCK.
+    // below is shared and keeps LOCK. A null user (with userSet), tag or context here is an explicit
+    // clear, kept so that it hides the process value for this request: otherwise a user set outside any
+    // request (a filter registered in the wrong order) would ride every request that tried to clear it.
     private static final class RequestState {
+        private boolean userSet;
         private Map<String, String> user;
         private final Map<String, String> tags = new LinkedHashMap<>();
         private final Map<String, Map<String, Object>> contexts = new LinkedHashMap<>();
@@ -99,6 +102,7 @@ public final class ConduxScope {
         RequestState request = CURRENT.get();
         if (request != null) {
             request.user = value;
+            request.userSet = true;
             return;
         }
         synchronized (LOCK) {
@@ -110,11 +114,7 @@ public final class ConduxScope {
     public static void setTag(String key, String value) {
         RequestState request = CURRENT.get();
         if (request != null) {
-            if (value == null) {
-                request.tags.remove(key);
-            } else {
-                request.tags.put(key, value);
-            }
+            request.tags.put(key, value);
             return;
         }
         synchronized (LOCK) {
@@ -130,11 +130,7 @@ public final class ConduxScope {
     public static void setContext(String name, Map<String, Object> context) {
         RequestState request = CURRENT.get();
         if (request != null) {
-            if (context == null) {
-                request.contexts.remove(name);
-            } else {
-                request.contexts.put(name, new LinkedHashMap<>(context));
-            }
+            request.contexts.put(name, context == null ? null : new LinkedHashMap<>(context));
             return;
         }
         synchronized (LOCK) {
@@ -165,11 +161,15 @@ public final class ConduxScope {
         }
     }
 
-    /** Reset all ambient state (tests, or a full sign-out). Clears the request scope when one is active. */
+    /**
+     * Reset all ambient state. Inside a request scope it resets only that scope, which then inherits the
+     * process values again; to sign a user out of a request, call {@code setUser(null)} instead.
+     */
     public static void clear() {
         RequestState request = CURRENT.get();
         if (request != null) {
             request.user = null;
+            request.userSet = false;
             request.tags.clear();
             request.contexts.clear();
             request.breadcrumbs.clear();
@@ -202,13 +202,14 @@ public final class ConduxScope {
         }
 
         // The request scope layers OVER the process state rather than replacing it, so a request keeps
-        // the deployment-wide tags while overriding the ones it sets itself.
+        // the deployment-wide tags while overriding the ones it sets itself. A request's clear hides the
+        // process value.
         if (request != null) {
-            if (request.user != null) {
-                mergedUser = new LinkedHashMap<>(request.user);
+            if (request.userSet) {
+                mergedUser = request.user == null ? null : new LinkedHashMap<>(request.user);
             }
-            mergedTags.putAll(request.tags);
-            mergedContexts.putAll(request.contexts);
+            layer(mergedTags, request.tags);
+            layer(mergedContexts, request.contexts);
             // Concatenated, not merged: the trail is a sequence, and the process-level crumbs genuinely
             // happened before the ones recorded during the request.
             mergedTrail.addAll(request.breadcrumbs);
@@ -231,6 +232,17 @@ public final class ConduxScope {
             fields.put("breadcrumbs", Map.of("values", mergedTrail));
         }
         return fields;
+    }
+
+    // Lays a request's values over the process ones, where a null is a clear that removes the key.
+    private static <V> void layer(Map<String, V> merged, Map<String, V> request) {
+        for (Map.Entry<String, V> entry : request.entrySet()) {
+            if (entry.getValue() == null) {
+                merged.remove(entry.getKey());
+            } else {
+                merged.put(entry.getKey(), entry.getValue());
+            }
+        }
     }
 
     /** One step of the trail: a navigation, a job, a request — whatever helps replay the path. */

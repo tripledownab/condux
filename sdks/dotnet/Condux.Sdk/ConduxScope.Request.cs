@@ -1,0 +1,111 @@
+// The request layer of ConduxScope: one request's own enrichment, and how it lays over the process state.
+
+namespace Condux.Sdk;
+
+public static partial class ConduxScope
+{
+    // One request's enrichment. Every task the request starts (Task.Run, Parallel.For, Task.WhenAll) flows
+    // the same AsyncLocal and so shares this instance, which is why each read and write takes its lock, as
+    // the process state takes Gate. Unlocked, parallel writers inside one request threw out of SetTag and
+    // dropped events whose capture met a write mid-merge.
+    // A null user (with userSet), tag or context here is an explicit clear, kept so that it hides the
+    // process value for this request: otherwise a user set outside any request (middleware registered in
+    // the wrong order) would ride every request that tried to clear it.
+    private sealed class RequestState
+    {
+        private readonly object sync = new();
+        private readonly Dictionary<string, string?> tags = [];
+        private readonly Dictionary<string, IReadOnlyDictionary<string, object?>?> contexts = [];
+        private readonly List<Breadcrumb> trail = [];
+        private bool userSet;
+        private ConduxUser? user;
+
+        public void SetUser(ConduxUser? value)
+        {
+            lock (sync)
+            {
+                user = value;
+                userSet = true;
+            }
+        }
+
+        public void SetTag(string key, string? value)
+        {
+            lock (sync)
+            {
+                tags[key] = value;
+            }
+        }
+
+        public void SetContext(string name, IReadOnlyDictionary<string, object?>? value)
+        {
+            lock (sync)
+            {
+                contexts[name] = value;
+            }
+        }
+
+        public void AddBreadcrumb(Breadcrumb crumb)
+        {
+            lock (sync)
+            {
+                trail.Add(crumb);
+                if (trail.Count > MaxBreadcrumbs)
+                {
+                    trail.RemoveRange(0, trail.Count - MaxBreadcrumbs);
+                }
+            }
+        }
+
+        public void Clear()
+        {
+            lock (sync)
+            {
+                user = null;
+                userSet = false;
+                tags.Clear();
+                contexts.Clear();
+                trail.Clear();
+            }
+        }
+
+        // Lays this request's values over a snapshot of the process state and returns the user, all under
+        // the lock, so a parallel task's write cannot change a collection while it is enumerated here.
+        public ConduxUser? LayOver(
+            ConduxUser? processUser,
+            Dictionary<string, string> mergedTags,
+            Dictionary<string, IReadOnlyDictionary<string, object?>> mergedContexts,
+            List<Breadcrumb> mergedTrail)
+        {
+            lock (sync)
+            {
+                foreach (var (key, value) in tags)
+                {
+                    if (value is null)
+                    {
+                        mergedTags.Remove(key);
+                    }
+                    else
+                    {
+                        mergedTags[key] = value;
+                    }
+                }
+                foreach (var (name, value) in contexts)
+                {
+                    if (value is null)
+                    {
+                        mergedContexts.Remove(name);
+                    }
+                    else
+                    {
+                        mergedContexts[name] = value;
+                    }
+                }
+                // Concatenated, not merged: the trail is a sequence. The process-level crumbs genuinely
+                // happened before the ones recorded during the request.
+                mergedTrail.AddRange(trail);
+                return userSet ? user : processUser;
+            }
+        }
+    }
+}

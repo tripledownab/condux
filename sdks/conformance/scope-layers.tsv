@@ -1,0 +1,50 @@
+# How a request scope layers over the process scope, in every Condux SDK that has a request scope.
+#
+# A request layers over what the process set at startup: it keeps what it does not set and overrides
+# what it does. An explicit clear inside a request (a null user, a removed tag or context) hides the
+# process value for that request alone. Without that last rule a user set outside any request, by
+# mistake or by middleware registered in the wrong order, rode every request that tried to clear it.
+#
+# A clear of the whole scope inside a request resets that request's layer only, so it inherits the
+# process values again rather than hiding them.
+#
+# Each suite, per row: clears the process scope, applies `process` outside any request, opens a request
+# scope, applies `request` inside it, reads the event fields there, closes the scope and reads them again.
+#
+# Columns, tab separated:
+#   case          a name for the failure message
+#   process       steps applied outside any request
+#   request       steps applied inside the request, in order
+#   user          the user id the event inside the request carries (<none>: no user field)
+#   tags          its tags as key=value sorted by key and joined by commas (<none>: no tags field)
+#   contexts      its context names, sorted and joined by commas (<none>: no contexts field)
+#   afterUser     the user id an event after the request carries (<none>: no user field)
+#   afterTags     the tags an event after the request carries, as above
+#   afterContexts the context names an event after the request carries, as above
+#
+# Steps, comma separated and applied in order (<none>: no steps):
+#   user=ID       set the user to {id: ID}
+#   user=         clear the user (set it to null)
+#   tag:K=V       set tag K to V
+#   tag:K=        remove tag K
+#   ctx:N=V       set context N to {value: V}
+#   ctx:N=        remove context N
+#   clear         clear the scope (clearScope); inside a request it resets only that request's layer
+#
+inherits the process user	user=p	<none>	p	<none>	<none>	p	<none>	<none>
+overrides the process user	user=p	user=r	r	<none>	<none>	p	<none>	<none>
+a clear hides the process user	user=p	user=	<none>	<none>	<none>	p	<none>	<none>
+set then clear	user=p	user=r,user=	<none>	<none>	<none>	p	<none>	<none>
+clear then set	user=p	user=,user=r	r	<none>	<none>	p	<none>	<none>
+a clear with no process user	<none>	user=	<none>	<none>	<none>	<none>	<none>	<none>
+a removed tag hides the process tag	tag:plan=free,tag:region=eu	tag:plan=	<none>	region=eu	<none>	<none>	plan=free,region=eu	<none>
+removing every tag leaves no tags field	tag:plan=free	tag:plan=	<none>	<none>	<none>	<none>	plan=free	<none>
+overrides a process tag	tag:plan=free	tag:plan=paid	<none>	plan=paid	<none>	<none>	plan=free	<none>
+remove then set a tag	tag:plan=free	tag:plan=,tag:plan=paid	<none>	plan=paid	<none>	<none>	plan=free	<none>
+removing a tag nobody set	<none>	tag:plan=	<none>	<none>	<none>	<none>	<none>	<none>
+a request tag beside the process tags	tag:region=eu	tag:plan=paid	<none>	plan=paid,region=eu	<none>	<none>	region=eu	<none>
+a removed context hides the process context	ctx:app=1,ctx:os=2	ctx:app=	<none>	<none>	os	<none>	<none>	app,os
+remove then set a context	ctx:app=1	ctx:app=,ctx:app=2	<none>	<none>	app	<none>	<none>	app
+a clear outside a request clears the process user	user=p,user=	<none>	<none>	<none>	<none>	<none>	<none>	<none>
+clearing the request scope inherits the process user again	user=p	user=r,clear	p	<none>	<none>	p	<none>	<none>
+clearing the request scope drops a request's tag clear too	tag:plan=free	tag:plan=,clear	<none>	plan=free	<none>	<none>	plan=free	<none>

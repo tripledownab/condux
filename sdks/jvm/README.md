@@ -14,14 +14,14 @@ Maven:
 <dependency>
   <groupId>ai.condux</groupId>
   <artifactId>condux</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```kotlin
-implementation("ai.condux:condux:0.3.0")
+implementation("ai.condux:condux:0.4.0")
 ```
 
 ## Usage
@@ -166,7 +166,7 @@ ConduxScope.addBreadcrumb(ConduxScope.Breadcrumb.of("charge.started").category("
 ```
 
 The trail keeps the most recent `ConduxScope.MAX_BREADCRUMBS` (30) entries. `ConduxScope.clear()` resets
-everything.
+everything; inside a request scope it resets only that request.
 
 ### In a server, scope one request at a time
 
@@ -176,7 +176,8 @@ controller can attach that user to a different request's error. That is worse th
 because it is confidently wrong.
 
 `ConduxScope.beginRequest()` isolates it. Anything set inside belongs to that request alone, layered
-over the process-wide values:
+over the process-wide values. A clear inside it (`setUser(null)`, a tag set to `null`) hides the process
+value for that request:
 
 ```java
 try (var scope = ConduxScope.beginRequest()) {

@@ -71,7 +71,8 @@ module Condux
                                     timestamp: timestamp)
     end
 
-    # Reset all ambient enrichment (tests, or a full sign-out).
+    # Reset all ambient enrichment. Inside a request scope it resets only that scope, which then inherits
+    # the process values again; to sign a user out of a request, call set_user(nil) instead.
     def clear_scope
       Scope.clear
     end

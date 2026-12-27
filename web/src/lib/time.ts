@@ -35,3 +35,7 @@ export function formatTimestamp(iso: string): string {
   const match = iso.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/);
   return match ? `${match[1]} ${match[2]}` : iso;
 }
+
+// The zone the server renders dates in. The browser uses it too until hydration has finished. From then
+// on client components render in the viewer's own zone (ViewerIntlProvider).
+export const DEFAULT_TIME_ZONE = "UTC";

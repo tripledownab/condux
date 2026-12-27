@@ -66,7 +66,7 @@ ConduxScope.AddBreadcrumb("charge.started", category: "billing", level: Level.In
 ```
 
 The trail keeps the most recent `ConduxScope.MaxBreadcrumbs` (30) entries, dropping the oldest.
-`ConduxScope.Clear()` resets everything. The relay scrubs all of it at ingest and derives the
+`ConduxScope.Clear()` resets everything; inside a request scope it resets only that request. The relay scrubs all of it at ingest and derives the
 pseudonymous users-affected count from the user fields.
 
 ### In a server, scope one request at a time
@@ -77,7 +77,8 @@ can attach that user to a different request's error. That is worse than reportin
 confidently wrong.
 
 `ConduxScope.BeginRequest()` isolates it. Anything set inside belongs to that request alone, layered
-over the process-wide values:
+over the process-wide values. A clear inside it (`SetUser(null)`, a tag set to `null`) hides the process
+value for that request:
 
 ```csharp
 using (ConduxScope.BeginRequest())
@@ -104,7 +105,8 @@ it is correct.
 **`UseConduxExceptionReporting()` also opens the request scope**, so a `SetUser` in a controller or a
 filter is already isolated. Call it directly around a hosted service or a queue consumer, which has the same
 problem of many in flight at once. It uses `AsyncLocal`, so it follows the request across every `await`
-rather than being lost at the first one like a `ThreadStatic` would.
+rather than being lost at the first one like a `ThreadStatic` would. Tasks the request starts
+(`Task.Run`, `Parallel.ForEach`) share its scope and may write to it at the same time.
 
 Detail belonging to a single event can skip the scope entirely:
 

@@ -76,11 +76,33 @@ setContext("subscription", { seats: 12 });
 addBreadcrumb({ message: "opened checkout", category: "navigation" });
 ```
 
-> **Client components only.** These set **process-global** state. That is what you want in a browser
-> tab, where the process is one user's session. On the server it is not: a Next server handles requests
-> concurrently in one process, so a `setUser` in a Server Component, route handler or server action can
-> attach that user to a **different** request's error. Pass anything request-specific to
-> `captureException` as shown above instead, which is per event and cannot leak between requests.
+In a browser that is all there is to it: a tab is one user's session. **On the server, wrap the route
+handler or server action in `withConduxScope`.** A Next server handles requests concurrently in one
+process, so without it a `setUser` in one request can attach that user to a different request's error.
+With it, what the handler sets stays with that request's errors, through its promises and `await`s:
+
+```ts
+// app/api/orders/[id]/route.ts
+import { setUser, withConduxScope } from "@condux/nextjs";
+
+export const GET = withConduxScope(async (request: Request) => {
+  setUser({ id: await currentUserId(request) });
+  // ...
+});
+```
+
+The handler's result and errors pass through unchanged. `onRequestError` still does the reporting.
+Throw `Error` objects: from a server action Next rebuilds anything else before reporting it, so that
+report carries no request scope. An error object several requests threw (one cached promise that
+rejected) is reported with none of their users, since it belongs to no single request.
+
+On the Edge runtime the scope does not reach the report: under `next start` Next reports a copy of the
+error made outside the edge sandbox, so the event carries no request's user (never another request's).
+The Node.js runtime, which Next now recommends over Edge, keeps it. Route handlers, server actions
+(exported wrapped or called from an exported async function) and Pages Router API routes were each
+checked with concurrent requests against a production build of Next 16.5.
+A Server Component has no handler to wrap: pass anything request specific to `captureException` as
+shown above instead, which is per event and cannot leak between requests.
 
 Verify the pipeline end to end before waiting for a real error. `@condux/nextjs` does not ship this
 command, so name the package that does, otherwise npx resolves an unrelated `condux` package from the

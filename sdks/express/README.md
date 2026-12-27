@@ -8,7 +8,7 @@ transport).
 
 ```ts
 import express from "express";
-import { init, conduxErrorHandler } from "@condux/express";
+import { init, conduxErrorHandler, conduxRequestHandler, setUser } from "@condux/express";
 
 init({
   dsn: "https://<key>@ingest.condux.ai/<projectId>",
@@ -18,7 +18,12 @@ init({
 
 const app = express();
 
-app.get("/", (_req, _res) => {
+// Register first, before your routes: it gives each request its own scope, so the user and tags a
+// route sets attach to that request's errors alone.
+app.use(conduxRequestHandler());
+
+app.get("/", (req, _res) => {
+  setUser({ id: req.session.userId }); // whatever your auth established, never a client-sent value
   throw new Error("boom");
 });
 
@@ -42,13 +47,11 @@ endpoint the client actually called rather than the path within the router. Head
 and deliberately not sent, since they carry cookies and authorization and not sending credentials is a
 stronger guarantee than scrubbing them later.
 
-Note that the enrichment scope (`setUser`, `setTag`) is **process wide**. Node serves requests
-concurrently, so a `setUser` in a route handler can attach that user to a different request's error.
-Pass anything request-specific at the capture call instead:
-
-```ts
-captureException(error, true, { request: { url: req.originalUrl }, tags: { route: "/checkout/:id" } });
-```
+**Register `conduxRequestHandler()` if your routes call `setUser`, `setTag`, `setContext` or
+`addBreadcrumb`.** Node serves requests concurrently in one process. Without the middleware those calls
+write one scope shared by every request, so one request's user attaches to another request's error.
+With it, each request has its own scope, which follows the request through promises and `await` to
+the error handler. What you set at startup, outside any request, still rides every event.
 
 ## Verify your setup
 

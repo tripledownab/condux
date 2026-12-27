@@ -4,6 +4,7 @@
  * transport, so the relay normalizes it exactly like an official Sentry SDK. Reporting never throws.
  */
 
+import { sdkState } from "./carrier.ts";
 import { type DebugIdImage, debugIdImages } from "./debug-ids.ts";
 import { parseDsn } from "./dsn.ts";
 import { modulesField } from "./modules.ts";
@@ -18,11 +19,10 @@ import {
   type SendResult,
 } from "./types.ts";
 
-let options: ConduxOptions | undefined;
-let warnedUninitialized = false;
-
+// The options live on the shared state (carrier.ts), so a bundled copy of this code that `init` never
+// ran in still sends with them.
 export function init(opts: ConduxOptions): void {
-  options = opts;
+  sdkState().options = opts;
 }
 
 /**
@@ -58,9 +58,11 @@ type EventFields = {
 function dispatch(fields: EventFields, context: CaptureContext = {}): Promise<SendResult> {
   // Reporting never throws — an error monitor that throws turns a handled error into an unhandled one
   // in exactly the code path where someone is already dealing with a failure. Warn once and no-op.
+  const state = sdkState();
+  const { options } = state;
   if (!options) {
-    if (!warnedUninitialized) {
-      warnedUninitialized = true;
+    if (!state.warnedUninitialized) {
+      state.warnedUninitialized = true;
       console.warn("Condux: capture called before init({ dsn }); events are being dropped.");
     }
     return Promise.resolve({ ok: false, attempts: 0, error: "not_initialized" });

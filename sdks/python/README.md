@@ -60,7 +60,7 @@ condux.set_context("job", {"queue": "billing", "attempt": 3})  # None removes th
 condux.add_breadcrumb("charge.started", category="billing")
 ```
 
-The breadcrumb trail keeps the most recent 30 entries. `condux.clear_scope()` resets everything.
+The breadcrumb trail keeps the most recent 30 entries. `condux.clear_scope()` resets everything; inside a request scope it resets only that request.
 
 ### In a server, scope one request at a time
 
@@ -70,7 +70,8 @@ attach that user to a different request's error. That is worse than reporting no
 confidently wrong.
 
 `request_scope()` isolates it. Anything set inside belongs to that request alone, layered over the
-process-wide values:
+process-wide values. A clear inside it (`set_user(None)`, a tag set to `None`) hides the process value
+for that request:
 
 ```python
 with condux.request_scope():

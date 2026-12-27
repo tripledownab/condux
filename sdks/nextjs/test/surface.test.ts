@@ -10,6 +10,7 @@ test("the enrichment and capture API is part of the public surface", () => {
     "captureRequestError",
     "initClient",
     "conduxTunnelRoute",
+    "withConduxScope",
     "captureException",
     "captureMessage",
     "setUser",

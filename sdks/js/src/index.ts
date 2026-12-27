@@ -6,15 +6,28 @@
  * Node developer installs the runtime-named SDK. Emits the Sentry "store" wire shape, so swapping the
  * DSN into a stock Sentry SDK setup works too.
  *
- * The one thing it adds is the runtime dependency inventory (ADR-0041), because that is the one thing
- * a Node process can do and a browser cannot: read what is actually installed beside it.
+ * It adds two things a Node process can do and a browser cannot. It reads the installed package tree
+ * for the runtime dependency inventory (ADR-0041). And it keeps request scopes in AsyncLocalStorage, so
+ * a `setUser` inside `withRequestScope` stays with that request across every `await`, where a server
+ * handling requests concurrently would otherwise attach one request's user to another's error.
  */
 
-import { type ConduxOptions, init as initCore, setModules } from "@condux/core";
+import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  type ConduxOptions,
+  init as initCore,
+  installRequestScopeStore,
+  type ScopeState,
+  setModules,
+} from "@condux/core";
 import { collectModules } from "./modules.ts";
 
 export * from "@condux/core";
 export { collectModules } from "./modules.ts";
+
+// On import rather than in init, so a scope opened before init (a framework adapter wiring itself up
+// early) is already isolated.
+installRequestScopeStore(() => new AsyncLocalStorage<ScopeState>());
 
 export interface NodeOptions extends ConduxOptions {
   /**
