@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { test } from "node:test";
 import {
   type FetchLike,
+  captureException,
   captureRequestError,
   register,
   setUser,
@@ -158,4 +159,119 @@ test("a recorded scope is used up even when the error is not reported", async ()
   const events = all();
   assert.equal(events.length, 1);
   assert.equal(events[0].user, undefined);
+});
+
+// A handler that starts a timer and returns: the timer keeps the request's user. Once the handler has
+// settled its events say the request ended.
+test("once a wrapped handler settles, a timer it started says the request ended", async () => {
+  const { fetch, all } = recordingFetch();
+  register({ dsn: "http://pub123@relay.test/7", fetch });
+
+  let leftover!: Promise<void>;
+  let release!: () => void;
+  const settled = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await withConduxScope(async () => {
+    setUser({ id: "alice" });
+    await captureException(new Error("during"));
+    leftover = new Promise<void>((done) =>
+      setTimeout(async () => {
+        await settled;
+        await captureException(new Error("later"));
+        done();
+      }, 0),
+    );
+  })();
+  release();
+  await leftover;
+
+  const [during, later] = all();
+  assert.equal(during.contexts, undefined);
+  assert.equal(later.user.id, "alice");
+  assert.match(later.contexts.condux_scope.scope_id, /^[0-9a-f]{16}$/);
+});
+
+// A thrown error is reported after the handler settles, inside its scope: the report reads as during the
+// request. Only work after the report says the request ended.
+test("a thrown error's report reads as during the request and work after it says the request ended", async () => {
+  const { fetch, all } = recordingFetch();
+  register({ dsn: "http://pub123@relay.test/7", fetch });
+
+  let leftover!: Promise<void>;
+  let release!: () => void;
+  const reported = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const handler = withConduxScope(async () => {
+    setUser({ id: "alice" });
+    leftover = new Promise<void>((done) =>
+      setTimeout(async () => {
+        await reported;
+        await captureException(new Error("later"));
+        done();
+      }, 0),
+    );
+    throw new Error("in the handler");
+  });
+  const error = await handler().catch((thrown: unknown) => thrown);
+  await captureRequestError(error, { path: "/orders", method: "GET" });
+  release();
+  await leftover;
+
+  const [report, after] = all();
+  assert.equal(report.user.id, "alice");
+  assert.equal(report.contexts, undefined);
+  assert.equal(after.user.id, "alice");
+  assert.ok(after.contexts.condux_scope.ended_ms_ago >= 0);
+});
+
+// A wrapped helper joins the handler's scope; its settling does not end the handler's scope.
+test("a wrapped helper settling does not end the handler's scope", async () => {
+  const { fetch, all } = recordingFetch();
+  register({ dsn: "http://pub123@relay.test/7", fetch });
+
+  const helper = withConduxScope(async () => {
+    await tick(1);
+  });
+  await withConduxScope(async () => {
+    await helper();
+    await captureException(new Error("after the helper"));
+  })();
+
+  assert.equal(all()[0].contexts, undefined);
+});
+
+// Next answers redirect() and notFound() itself and never calls onRequestError. A thrown non-object
+// records no scope. The handler's scope is marked ended all the same.
+test("a handler that throws something never reported still ends its scope", async () => {
+  const { fetch, all } = recordingFetch();
+  register({ dsn: "http://pub123@relay.test/7", fetch });
+
+  for (const thrown of [Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/;307;" }), "a string"]) {
+    let leftover!: Promise<void>;
+    let release!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const handler = withConduxScope(async () => {
+      setUser({ id: "alice" });
+      leftover = new Promise<void>((done) =>
+        setTimeout(async () => {
+          await settled;
+          await captureException(new Error("later"));
+          done();
+        }, 0),
+      );
+      throw thrown;
+    });
+    await handler().catch(() => undefined);
+    release();
+    await leftover;
+  }
+
+  for (const event of all()) {
+    assert.equal(event.user.id, "alice");
+    assert.ok(event.contexts.condux_scope.ended_ms_ago >= 0);
+  }
 });

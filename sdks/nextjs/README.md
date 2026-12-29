@@ -92,6 +92,10 @@ export const GET = withConduxScope(async (request: Request) => {
 ```
 
 The handler's result and errors pass through unchanged. `onRequestError` still does the reporting.
+Work the handler leaves running (a timer, a streamed response body) keeps the request's user. Once the
+handler settles, however it settles, its events also carry a `condux_scope` context saying how long ago
+the request ended. The report of an error the handler threw still reads as during the request. Start a
+long lived loop outside the handler.
 Throw `Error` objects: from a server action Next rebuilds anything else before reporting it, so that
 report carries no request scope. An error object several requests threw (one cached promise that
 rejected) is reported with none of their users, since it belongs to no single request.

@@ -51,7 +51,9 @@ stronger guarantee than scrubbing them later.
 `addBreadcrumb`.** Node serves requests concurrently in one process. Without the middleware those calls
 write one scope shared by every request, so one request's user attaches to another request's error.
 With it, each request has its own scope, which follows the request through promises and `await` to
-the error handler. What you set at startup, outside any request, still rides every event.
+the error handler. What you set at startup, outside any request, still rides every event. A timer or
+promise chain a route leaves running keeps the request's user; once the response closes its events also
+carry a `condux_scope` context saying how long ago the request ended.
 
 ## Verify your setup
 

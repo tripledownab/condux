@@ -47,16 +47,20 @@ public static partial class ConduxScope
     /// Dispose to end it. The ASP.NET Core middleware wraps every request in this; call it directly
     /// around a background job, which has the same problem of many in flight at once.
     /// </summary>
+    /// <remarks>
+    /// A timer, thread or background loop created inside a request captures its scope, as it captures the
+    /// rest of the ExecutionContext; so does a task the request started and did not await. That work keeps
+    /// the request's values after the scope is disposed; its events carry a <c>condux_scope</c> context
+    /// saying how long ago the request ended. A long lived loop that must not carry a request's user
+    /// belongs outside the request: start it under <c>ExecutionContext.SuppressFlow()</c> and open a
+    /// <see cref="BeginRequest"/> of its own, since without one its writes reach the process state.
+    /// </remarks>
     public static IDisposable BeginRequest()
     {
         var previous = Current.Value;
-        Current.Value = new RequestState();
-        return new RequestScope(previous);
-    }
-
-    private sealed class RequestScope(RequestState? previous) : IDisposable
-    {
-        public void Dispose() => Current.Value = previous;
+        var state = new RequestState();
+        Current.Value = state;
+        return new RequestScope(state, previous);
     }
 
     /// <summary>Attach the signed-in user to subsequent events; <c>null</c> clears it (a sign-out).</summary>

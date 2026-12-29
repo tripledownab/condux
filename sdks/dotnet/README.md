@@ -108,6 +108,14 @@ problem of many in flight at once. It uses `AsyncLocal`, so it follows the reque
 rather than being lost at the first one like a `ThreadStatic` would. Tasks the request starts
 (`Task.Run`, `Parallel.ForEach`) share its scope and may write to it at the same time.
 
+A timer, thread or background loop created inside a request captures its scope too, as does a task the
+request starts and does not await. That work keeps the request's user after the request ends, which is
+right for the request's own follow up work. Its events carry a `condux_scope` context with how long ago
+the request ended (`ended_ms_ago`) and an id for the scope (`scope_id`), shown on the issue page. A long
+lived loop that must not carry a request's user belongs outside the request: start it under
+`ExecutionContext.SuppressFlow()` and open a `ConduxScope.BeginRequest()` of its own, since without one its
+writes reach the process scope.
+
 Detail belonging to a single event can skip the scope entirely:
 
 ```csharp

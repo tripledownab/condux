@@ -102,3 +102,25 @@ lose it. A `setUser` made there falls back to the process state.
 The same applies to a queue consumer: one `withRequestScope` per job. Express apps register
 `conduxRequestHandler()` from `@condux/express` instead. Next.js route handlers use
 `withConduxScope` from `@condux/nextjs`.
+
+A timer, an interval or a promise chain started inside the scope keeps it and the request's user after
+the request is over, which is right for the request's own follow up work. Mark the scope ended when the
+request or job is done. That work's events then carry a `condux_scope` context with how long ago it
+ended (`ended_ms_ago`) and an id for the scope (`scope_id`), shown on the issue page:
+
+```js
+withRequestScope(async () => {
+  const scope = getRequestScope();
+  try {
+    await handleJob(job);
+  } finally {
+    endRequestScope(scope);
+  }
+});
+```
+
+`withRequestScope` does not do this itself, because its function can return while the request goes on.
+`@condux/express` marks the scopes it opens when the response closes; `@condux/nextjs` marks them when
+the wrapped handler settles. A long lived loop that must not carry a request's user belongs outside the
+request: start it from code that runs outside any request scope and give it a `withRequestScope` of
+its own.

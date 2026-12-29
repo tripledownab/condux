@@ -1,9 +1,29 @@
 // The request layer of ConduxScope: one request's own enrichment, and how it lays over the process state.
 
+using System.Diagnostics;
+using System.Security.Cryptography;
+
 namespace Condux.Sdk;
 
 public static partial class ConduxScope
 {
+    // Every Dispose restores the previous scope, since that applies only to the flow calling it and the first
+    // may have run on another flow; the request's end is recorded by the first.
+    private sealed class RequestScope(RequestState state, RequestState? previous) : IDisposable
+    {
+        public void Dispose()
+        {
+            state.End();
+            Current.Value = previous;
+        }
+    }
+
+    // The context an event from an ended request scope carries. Work the request started (a timer, a thread,
+    // a task nobody awaited) keeps the scope after the request, so its events keep the request's user, which
+    // is right for the request's own follow up work and wrong for a shared loop that happened to start
+    // there. The SDK cannot tell them apart; the server can, from how long after the end they arrive.
+    internal const string ScopeContextName = "condux_scope";
+
     // One request's enrichment. Every task the request starts (Task.Run, Parallel.For, Task.WhenAll) flows
     // the same AsyncLocal and so shares this instance, which is why each read and write takes its lock, as
     // the process state takes Gate. Unlocked, parallel writers inside one request threw out of SetTag and
@@ -19,6 +39,24 @@ public static partial class ConduxScope
         private readonly List<Breadcrumb> trail = [];
         private bool userSet;
         private ConduxUser? user;
+
+        private readonly string scopeId = RandomNumberGenerator.GetHexString(16, lowercase: true);
+        private long endedAt; // a Stopwatch timestamp; 0 while the request runs
+
+        // Records when the request ended, once: a second call (a using and an explicit Dispose) keeps the
+        // first. Nothing set in the scope changes.
+        public void End() => Interlocked.CompareExchange(ref endedAt, Stopwatch.GetTimestamp(), 0);
+
+        // The ScopeContextName context for an event captured now; null while the request runs.
+        public IReadOnlyDictionary<string, object?>? ToEndedContext()
+        {
+            var ended = Interlocked.Read(ref endedAt);
+            return ended == 0 ? null : new Dictionary<string, object?>
+            {
+                ["ended_ms_ago"] = (long)Stopwatch.GetElapsedTime(ended).TotalMilliseconds,
+                ["scope_id"] = scopeId,
+            };
+        }
 
         public void SetUser(ConduxUser? value)
         {

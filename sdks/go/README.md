@@ -86,32 +86,53 @@ condux.AddBreadcrumb(condux.Breadcrumb{Message: "charge.started", Category: "bil
 The trail keeps the most recent `condux.MaxBreadcrumbs` (30) entries. `condux.ClearScope()` resets
 everything. The scope is safe for concurrent use.
 
-### In a server, pass request detail per event
+### In a server, one scope per request
 
-The scope is **process wide**, which is right for facts about the deployment and wrong for facts about
-one request: a Go server handles requests on many goroutines at once, so a `SetUser` in a handler
-attaches that user to whichever event is captured next, which may belong to a different request. That is
-worse than reporting no user, because it is confidently wrong.
+The functions above write the **package scope**, which is right for facts about the deployment and wrong
+for facts about one request: a Go server handles requests on many goroutines at once, so a
+`condux.SetUser` in a handler attaches that user to whichever event is captured next, which may belong to
+a different request. That is worse than reporting no user, because it is confidently wrong.
 
-Pass anything request-specific at the capture call instead, where it cannot leak:
+Give each request its own scope, carried on its `context.Context`. `client.Middleware` opens one per
+request and reports a panic in it as unhandled, with the request, then panics again so your own recovery
+still runs. Put it **inside** your recovery middleware, which would otherwise answer the panic before
+Condux sees it. A middleware that recovers and panics again from inside `client.Middleware` would be
+reported as the crash site, so keep that outside too:
 
 ```go
-func recoverMiddleware(client *condux.Client, next http.Handler) http.Handler {
-    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        defer func() {
-            if recovered := recover(); recovered != nil {
-                client.CaptureUnhandledWith(fmt.Errorf("%v", recovered),
-                    &condux.CaptureContext{Request: condux.RequestFrom(r)})
-                panic(recovered) // the app's own recovery still runs
-            }
-        }()
-        next.ServeHTTP(w, r)
-    })
+http.ListenAndServe(":8080", recoverer(client.Middleware(mux)))
+
+func handler(w http.ResponseWriter, r *http.Request) {
+    condux.ScopeFrom(r.Context()).SetUser(&condux.User{ID: userID(r)}) // this request only
+    if err := checkout(r.Context()); err != nil {
+        client.CaptureExceptionContext(r.Context(), err) // carries this request's user
+    }
 }
 ```
 
-`CaptureExceptionWith` is the same for a handled error, and `CaptureContext.Tags` merge over the ambient
-ones for that event only. `RequestFrom` reads the path, method and query string; headers are on the
+The request scope layers over the package scope: it keeps the deployment's tags and overrides what it sets,
+and `SetUser(nil)` or `RemoveTag` inside it hides the package value for that request. Goroutines handed the
+context share the scope, but a panic in a goroutine you start is outside the request: recover and report it
+there. Outside a server, `condux.WithScope(ctx)` opens one, for example per job of a
+queue consumer.
+
+A goroutine started with the request's context keeps its scope and the request's user after the
+request, which is right for the request's own follow up work. `client.Middleware` marks the scope ended
+when the handler returns, so that goroutine's events carry a `condux_scope` context with how long ago the
+request ended (`ended_ms_ago`) and an id for the scope (`scope_id`), shown on the issue page. Mark a job's
+scope the same way with `defer condux.ScopeFrom(ctx).End()`. A long lived loop that must not carry a
+request's user belongs outside the request: start it with `context.Background()` and give it a
+`condux.WithScope` of its own.
+
+`ScopeFrom` returns nil for a context with no scope. Its methods then write the **package** scope. That
+never panics, but it is the leak above: middleware of yours that sets the user outside `client.Middleware`
+puts that user on other requests. Open the scope there instead, with
+`r = r.WithContext(condux.WithScope(r.Context()))`; `client.Middleware` keeps a scope the request already
+carries and still reports a panic once, as long as each handler passes the request's context down.
+
+Detail belonging to one event can also go at the capture call: `CaptureUnhandledWith` and
+`CaptureExceptionWith` take a `CaptureContext` with the request. Its `Tags` merge over the ambient ones for
+that event only. `RequestFrom` reads the path, method and query string; headers are on the
 request and deliberately not read, since they carry cookies and authorization and not sending
 credentials is a stronger guarantee than scrubbing them later.
 

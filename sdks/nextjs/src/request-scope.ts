@@ -11,6 +11,7 @@
  */
 
 import {
+  endRequestScope,
   getRequestScope,
   installRequestScopeStore,
   joinRequestScope,
@@ -46,7 +47,10 @@ export function installNextScopeStore(): void {
  *
  * The handler's result and errors pass through unchanged, so Next responds exactly as it would without
  * it. Reporting still happens in `captureRequestError`. A wrapped helper called from a wrapped handler
- * joins the handler's scope rather than opening an empty one.
+ * joins the handler's scope rather than opening an empty one. Once the handler settles, however it settles,
+ * the scope it opened is marked ended (`endRequestScope`), so later events from work it started, a streamed
+ * body included, say how long ago. They keep its user. The report of an error it threw reads as during the
+ * request.
  */
 export function withConduxScope<Args extends unknown[], Result>(
   handler: (...args: Args) => Result | Promise<Result>,
@@ -54,12 +58,18 @@ export function withConduxScope<Args extends unknown[], Result>(
   return (...args) => {
     // Here as well as in register, so a handler that runs before register still gets its own scope.
     installNextScopeStore();
+    const opens = getRequestScope() === undefined;
     return joinRequestScope(async () => {
+      const scope = getRequestScope();
       try {
         return await handler(...args);
       } catch (error) {
-        recordScope(error, getRequestScope());
+        recordScope(error, scope);
         throw error;
+      } finally {
+        if (opens) {
+          endRequestScope(scope);
+        }
       }
     });
   };
@@ -90,5 +100,7 @@ export function inScopeOf<T>(error: unknown, report: () => T): T {
   const { scopes } = nextjsState();
   const scope = scopes.get(error);
   scopes.delete(error);
-  return scope ? withRequestScope(report, scope) : report();
+  // The handler has settled, so its scope is marked ended; the report of its own error is part of the
+  // request, so it runs in a copy that does not say so.
+  return scope ? withRequestScope(report, { ...scope, endedAt: undefined }) : report();
 }

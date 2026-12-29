@@ -84,6 +84,14 @@ Starlette view is already isolated. Call it directly for background jobs and con
 same problem: many in flight at once, each wanting its own identity on its own events. It is built on
 `contextvars`, so one mechanism covers threads and `asyncio`.
 
+An asyncio task, a `call_later` callback or a `to_thread` call started inside the scope carries it too
+and keeps the request's user after the request ends, which is right for the request's own follow up work.
+Its events carry a `condux_scope` context with how long ago the request ended (`ended_ms_ago`) and an id
+for the scope (`scope_id`), shown on the issue page. A long lived loop that must not carry a request's user
+belongs outside the request: start it in a fresh context with a scope of its own, for example
+`contextvars.Context().run(asyncio.create_task, worker())` with `worker` opening `request_scope()`. A fresh
+context alone would send its writes to the process-wide values.
+
 Detail belonging to a single event can also skip the scope entirely:
 
 ```python

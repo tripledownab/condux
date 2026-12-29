@@ -22,6 +22,7 @@ export {
   clearScope,
   getRequestScope,
   installRequestScopeStore,
+  endRequestScope,
   joinRequestScope,
   setContext,
   setRequestScopeStore,

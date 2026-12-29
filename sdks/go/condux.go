@@ -103,13 +103,13 @@ func New(opts Options) (*Client, error) {
 // a handled capture; use CaptureUnhandled for an error that already escaped (a recovered panic, or one
 // that reached an HTTP handler's error path) so the relay marks the issue unhandled.
 func (c *Client) CaptureException(err error) SendResult {
-	return c.dispatch(event{Level: LevelError, Exception: toException(err, true)})
+	return c.dispatchIn(nil, event{Level: LevelError, Exception: toException(err, true)})
 }
 
 // CaptureUnhandled reports err as an unhandled error-level event. Call it from a recover() or an error
 // middleware: mechanism.handled rides the wire as false, which is what drives the unhandled badge.
 func (c *Client) CaptureUnhandled(err error) SendResult {
-	return c.dispatch(event{Level: LevelError, Exception: toException(err, false)})
+	return c.dispatchIn(nil, event{Level: LevelError, Exception: toException(err, false)})
 }
 
 // CaptureUnhandledWith reports an unhandled error together with detail belonging to this one event, such
@@ -123,16 +123,17 @@ func (c *Client) CaptureUnhandled(err error) SendResult {
 //		}
 //	}()
 //
-// The request is passed here rather than set with SetTag because the package scope is global and a
-// server handles many requests at once, so an ambient value attaches to whichever event is captured
-// next. A nil context reports exactly as CaptureUnhandled does.
+// The request rides the event rather than the package scope, which every request shares (client.Middleware
+// opens a per-request scope instead). A nil context reports exactly as CaptureUnhandled does.
 func (c *Client) CaptureUnhandledWith(err error, ctx *CaptureContext) SendResult {
-	return c.dispatch(applyCaptureContext(event{Level: LevelError, Exception: toException(err, false)}, ctx))
+	e := event{Level: LevelError, Exception: toException(err, false)}
+	return c.dispatchIn(nil, applyCaptureContext(e, ctx))
 }
 
 // CaptureExceptionWith reports a handled error with per-event detail. See CaptureUnhandledWith.
 func (c *Client) CaptureExceptionWith(err error, ctx *CaptureContext) SendResult {
-	return c.dispatch(applyCaptureContext(event{Level: LevelError, Exception: toException(err, true)}, ctx))
+	e := event{Level: LevelError, Exception: toException(err, true)}
+	return c.dispatchIn(nil, applyCaptureContext(e, ctx))
 }
 
 // applyCaptureContext puts the per-event detail on the event. Tags are merged in dispatch, after the
@@ -148,10 +149,11 @@ func applyCaptureContext(e event, ctx *CaptureContext) event {
 
 // CaptureMessage reports a bare message event at the given level.
 func (c *Client) CaptureMessage(message string, level Level) SendResult {
-	return c.dispatch(event{Level: level, Message: message})
+	return c.dispatchIn(nil, event{Level: level, Message: message})
 }
 
-func (c *Client) dispatch(e event) SendResult {
+// dispatchIn sends e with the package scope applied, then the request scope (when there is one) over it.
+func (c *Client) dispatchIn(requestScope *Scope, e event) SendResult {
 	// Reporting never panics — an error monitor that panics turns a handled error into a crash in exactly
 	// the code path where someone is already dealing with a failure. A nil Client (New returned an error
 	// and the result was kept anyway) warns once and drops the event.
@@ -180,6 +182,7 @@ func (c *Client) dispatch(e event) SendResult {
 	perEvent := e.Tags
 	e.Tags = nil
 	applyScope(&e)
+	requestScope.layOver(&e)
 	if len(perEvent) > 0 {
 		merged := make(map[string]string, len(e.Tags)+len(perEvent))
 		for key, value := range e.Tags {

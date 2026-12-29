@@ -47,6 +47,9 @@ export interface ScopeState {
   tags: Record<string, string | null>;
   contexts: Record<string, Record<string, unknown> | null>;
   breadcrumbs: Breadcrumb[];
+  /** A request scope's id and when its request ended (`endRequestScope`); the process state has neither. */
+  scopeId?: string;
+  endedAt?: number;
 }
 
 /** Where request scopes live: the current one for this async context plus a way to run code in a new
@@ -60,6 +63,29 @@ export interface RequestScopeStore {
 const MAX_BREADCRUMBS = 30;
 
 const newState = (): ScopeState => ({ tags: {}, contexts: {}, breadcrumbs: [] });
+
+// 16 random hex characters naming one request scope, so the server can group its events. It says nothing
+// about the request or its user.
+const newRequestState = (): ScopeState => ({ ...newState(), scopeId: newScopeId() });
+
+// Opening a scope must never throw, so a runtime without WebCrypto still opens one. This id needs to be
+// distinct, not secret.
+function newScopeId(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid) {
+    return uuid.replace(/-/g, "").slice(0, 16);
+  }
+  return Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+}
+
+// The context an event from an ended request scope carries. Work the request started keeps the scope after
+// the request, so its events keep the request's user, which is right for the request's own follow up work
+// and wrong for a shared loop that happened to start there. The SDK cannot tell them apart; the server can,
+// from how long after the end they arrive.
+const SCOPE_CONTEXT = "condux_scope";
+
+// Milliseconds from a clock that only moves forward where the runtime has one.
+const nowMs = (): number => globalThis.performance?.now() ?? Date.now();
 
 // Both layers live on the shared state (carrier.ts), so every bundled copy of the SDK sees the same ones.
 // The request scope active in this async context, if a store is installed and a scope is open.
@@ -92,7 +118,7 @@ export function installRequestScopeStore(create: () => RequestScopeStore): void 
  * Passing `scope` re-enters one taken earlier with `getRequestScope`, for an adapter whose framework
  * reports an error after the request's own code has returned (Next's onRequestError).
  */
-export function withRequestScope<T>(fn: () => T, scope: ScopeState = newState()): T {
+export function withRequestScope<T>(fn: () => T, scope: ScopeState = newRequestState()): T {
   const store = sdkState().requestStore;
   return store ? store.run(scope, fn) : fn();
 }
@@ -161,14 +187,33 @@ export function addBreadcrumb(crumb: Breadcrumb): void {
 export function clearScope(): void {
   const state = current();
   if (state) {
-    // Field by field: the store holds this object. A fresh one has no `user` key to copy over.
-    state.user = undefined;
-    state.tags = {};
-    state.contexts = {};
-    state.breadcrumbs = [];
+    resetState(state);
     return;
   }
   sdkState().processState = newState();
+}
+
+/**
+ * Record that a request scope's request is over. Nothing set in it changes: a timer, an interval or a
+ * promise chain the request started keeps the scope and its user; its events carry a `condux_scope`
+ * context saying how long ago the request ended. `@condux/express` and `@condux/nextjs` call it for the
+ * scopes they open. For a request or job you wrap in `withRequestScope`, take the scope inside it with
+ * `getRequestScope()` and pass it here when the work is done. Only the first call counts; undefined (no
+ * store) is ignored.
+ */
+export function endRequestScope(scope: ScopeState | undefined): void {
+  if (scope && scope.endedAt === undefined) {
+    scope.endedAt = nowMs();
+  }
+}
+
+// Field by field: the store holds this object. A fresh one has no `user` key to copy over. Which scope
+// this is and when its request ended stay.
+function resetState(state: ScopeState): void {
+  state.user = undefined;
+  state.tags = {};
+  state.contexts = {};
+  state.breadcrumbs = [];
 }
 
 /** The scope's contribution to an event, holding only the keys that are actually set so an
@@ -189,6 +234,10 @@ export function scopeFields(): {
   const user = (request.user === undefined ? processState.user : request.user) ?? undefined;
   const tags = withoutCleared({ ...processState.tags, ...request.tags });
   const contexts = withoutCleared({ ...processState.contexts, ...request.contexts });
+  if (request.endedAt !== undefined) {
+    const endedMsAgo = Math.max(0, Math.floor(nowMs() - request.endedAt)); // Date.now can step back
+    contexts[SCOPE_CONTEXT] = { ended_ms_ago: endedMsAgo, scope_id: request.scopeId };
+  }
   const breadcrumbs = [...processState.breadcrumbs, ...request.breadcrumbs].slice(-MAX_BREADCRUMBS);
   return {
     ...(user !== undefined ? { user } : {}),

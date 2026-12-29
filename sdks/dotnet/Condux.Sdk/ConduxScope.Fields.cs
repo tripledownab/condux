@@ -30,6 +30,11 @@ public static partial class ConduxScope
         if (request is not null)
         {
             user = request.LayOver(user, tags, contexts, trail);
+            if (request.ToEndedContext() is { } ended)
+            {
+                contexts[ScopeContextName] = ended;
+            }
+
             if (trail.Count > MaxBreadcrumbs)
             {
                 trail.RemoveRange(0, trail.Count - MaxBreadcrumbs);

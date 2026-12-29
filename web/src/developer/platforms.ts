@@ -55,7 +55,12 @@ try {
         framework: "Express",
         language: "typescript",
         code: () => `// npm install @condux/express
-import { conduxErrorHandler } from "@condux/express";
+import { conduxErrorHandler, conduxRequestHandler } from "@condux/express";
+
+// Register first: gives each request its own scope, so a setUser in one route stays on its errors.
+app.use(conduxRequestHandler());
+
+// ...your routes...
 
 // Register after your routes: reports anything reaching Express's error pipeline, then passes it on.
 app.use(conduxErrorHandler());`,
@@ -110,9 +115,16 @@ NEXT_PUBLIC_CONDUX_DSN=${dsn}  # client (exposed to the browser)`,
         code: () => `// instrumentation.ts
 export { register, captureRequestError as onRequestError } from "@condux/nextjs";
 
-// instrumentation-client.ts
+// instrumentation-client.ts: name the variable here, since Next inlines NEXT_PUBLIC_* only in your code
 import { initClient } from "@condux/nextjs";
-initClient();`,
+initClient({ dsn: process.env.NEXT_PUBLIC_CONDUX_DSN });
+
+// A route handler or server action that sets the user: wrap it so the user stays on its own errors
+import { setUser, withConduxScope } from "@condux/nextjs";
+export const GET = withConduxScope(async (request: Request) => {
+  setUser({ id: await currentUserId(request) });
+  // ...
+});`,
       },
       {
         titleKey: "sourcemaps",

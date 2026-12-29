@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { type FetchLike, conduxErrorHandler, conduxRequestHandler, init, setUser } from "../src/index.ts";
 
@@ -209,4 +210,69 @@ test("a second conduxRequestHandler in one request joins the first scope", async
   await new Promise((resolve) => setTimeout(resolve, 20));
 
   assert.deepEqual(JSON.parse(sent[0]).user, { id: "signed-in" });
+});
+
+// A route that starts a timer and returns: once the response closes, the timer keeps the request's user and
+// its events say the request ended.
+test("once the response closes, a timer a route started says the request ended", async () => {
+  const sent: string[] = [];
+  const fetch: FetchLike = async (_url, request) => {
+    sent.push(request.body);
+    return { status: 202, headers: { get: () => null } };
+  };
+  init({ dsn: DSN, fetch, sendModules: false });
+
+  const res = new EventEmitter();
+  let leftover!: Promise<void>;
+  let release!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  conduxRequestHandler()({ method: "GET", originalUrl: "/orders" }, res, () => {
+    setUser({ id: "alice" });
+    conduxErrorHandler()(new Error("during"), {}, {}, () => {});
+    leftover = new Promise<void>((done) =>
+      setTimeout(async () => {
+        await closed;
+        conduxErrorHandler()(new Error("later"), {}, {}, () => done());
+      }, 0),
+    );
+  });
+  res.emit("close");
+  release();
+  await leftover;
+  await flush();
+
+  const [during, later] = sent.map((body) => JSON.parse(body));
+  assert.equal(during.contexts, undefined);
+  assert.equal(later.user.id, "alice");
+  assert.match(later.contexts.condux_scope.scope_id, /^[0-9a-f]{16}$/);
+  assert.ok(later.contexts.condux_scope.ended_ms_ago >= 0);
+});
+
+// A router registering it again joins the app's scope and must not end it: the app's registration does.
+test("a joined conduxRequestHandler leaves ending the scope to the one that opened it", async () => {
+  const sent: string[] = [];
+  const fetch: FetchLike = async (_url, request) => {
+    sent.push(request.body);
+    return { status: 202, headers: { get: () => null } };
+  };
+  init({ dsn: DSN, fetch, sendModules: false });
+
+  const appRes = new EventEmitter();
+  const routerRes = new EventEmitter();
+  await new Promise<void>((done) => {
+    conduxRequestHandler()({}, appRes, () => {
+      setUser({ id: "alice" });
+      conduxRequestHandler()({}, routerRes, () => {
+        routerRes.emit("close");
+        conduxErrorHandler()(new Error("in route"), {}, {}, () => done());
+      });
+    });
+  });
+  await flush();
+
+  const event = JSON.parse(sent[0]);
+  assert.equal(event.user.id, "alice");
+  assert.equal(event.contexts, undefined);
 });

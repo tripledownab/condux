@@ -11,8 +11,9 @@ import (
 // without threading anything through capture calls. The relay already scrubs all of these at ingest and
 // derives the pseudonymous users-affected key from the user fields.
 //
-// The scope is process wide, like every other Condux SDK, so it applies whichever Client reports. Guarded
-// by a mutex because Go programs really do capture from many goroutines.
+// This is the package scope: process wide, so it applies whichever Client reports. It is right for facts
+// about the deployment. Facts about one request go on a request scope (WithScope, requestscope.go).
+// Guarded by a mutex because Go programs really do capture from many goroutines.
 
 // MaxBreadcrumbs is the trail length kept: newest wins, so a long-lived process drops the oldest crumbs
 // rather than growing without bound.

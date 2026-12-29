@@ -75,10 +75,10 @@ func RequestFrom(r *http.Request) *Request {
 
 // CaptureContext carries detail belonging to one event rather than to the process.
 //
-// This exists because the package scope (SetUser, SetTag) is global: a Go server handles requests on
-// many goroutines at once, so request detail set there attaches to whichever event is captured next,
-// which may belong to a different request. A wrong URL is worse than none, because it sends whoever is
-// debugging to the wrong endpoint.
+// This exists because the package scope (SetUser, SetTag) is shared by every request: a Go server handles
+// requests on many goroutines at once, so request detail set there attaches to whichever event is captured
+// next, which may belong to a different request. A wrong URL is worse than none, because it sends whoever
+// is debugging to the wrong endpoint. A request scope (WithScope, ScopeFrom) is the other way out.
 type CaptureContext struct {
 	Request *Request
 	// Tags merge over the ambient ones, so a per-event tag cannot silently drop the deployment-wide ones.
@@ -121,10 +121,15 @@ type frame struct {
 }
 
 func toException(err error, handled bool) *exceptions {
+	return toExceptionWithStack(err, handled, captureStack(false))
+}
+
+// toExceptionWithStack builds the exception from a stack the caller captured.
+func toExceptionWithStack(err error, handled bool, frames []frame) *exceptions {
 	value := "nil error"
 	typ := "error"
 	if err != nil {
-		value = err.Error()
+		value = toErrorText(err)
 		typ = reflect.TypeOf(err).String()
 	}
 
@@ -133,8 +138,19 @@ func toException(err error, handled bool) *exceptions {
 		Value:     value,
 		Mechanism: &mechanism{Type: "generic", Handled: handled},
 	}
-	if frames := captureStack(); len(frames) > 0 {
+	if len(frames) > 0 {
 		ex.Stacktrace = &stacktrace{Frames: frames}
 	}
 	return &exceptions{Values: []exceptionValue{ex}}
+}
+
+// toErrorText reads err's message. Error can panic (a nil pointer of a type whose Error method reads a
+// field) but reporting must not: the type still names the issue.
+func toErrorText(err error) (text string) {
+	defer func() {
+		if recover() != nil {
+			text = "Error() panicked"
+		}
+	}()
+	return err.Error()
 }

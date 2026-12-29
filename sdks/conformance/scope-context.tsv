@@ -1,0 +1,15 @@
+# The context an event carries when it was captured in a request scope whose request had already ended.
+#
+# Work a request starts (a timer, a thread, a task nobody awaited, a goroutine holding the request's
+# context) keeps the request's scope and its user after the request. That is right for the request's own
+# follow up work and wrong for a shared loop that happened to start inside a request. The SDK cannot tell
+# them apart, so it records the fact and the server decides: an event from an ended scope carries this
+# context. Every other event carries none.
+#
+# Driven by the SDKs that mark a scope's end (.NET, Python, Go and the JS core). Ruby and the JVM never
+# hand a request's scope to work it starts; PHP runs one process per request.
+#
+# kind	name	value
+context	condux_scope	the context's name
+key	ended_ms_ago	whole milliseconds from the end of the request to the capture, 0 or more
+key	scope_id	16 lowercase hex characters, random, one per request scope

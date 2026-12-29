@@ -11,7 +11,7 @@
 
 export * from "@condux/node";
 
-import { captureException, joinRequestScope } from "@condux/node";
+import { captureException, endRequestScope, getRequestScope, withRequestScope } from "@condux/node";
 
 /** Express's `next` callback: forwards to the next (error) middleware, or the default handler. */
 type Next = (err?: unknown) => void;
@@ -28,11 +28,33 @@ type Next = (err?: unknown) => void;
  *
  * Without it those calls write the process-wide scope. A server handles requests concurrently, so one
  * request's user attaches to another request's error.
+ *
+ * When the response closes the scope is marked ended (`endRequestScope`), so the events of a timer or
+ * promise chain the route left running say how long ago the request ended. They keep its user.
  */
 export function conduxRequestHandler(): (req: unknown, res: unknown, next: Next) => void {
   // Everything Express runs from `next()` here runs inside the scope, along with everything those
-  // handlers await and the error middleware. A router that registers it again joins the app's scope.
-  return (_req, _res, next) => joinRequestScope(() => next());
+  // handlers await and the error middleware. A router that registers it again joins the app's scope, and
+  // leaves ending it to the registration that opened it.
+  return (_req, res, next) => {
+    if (getRequestScope()) {
+      next();
+      return;
+    }
+    withRequestScope(() => {
+      const scope = getRequestScope();
+      if (scope) {
+        (res as ClosingResponse).once?.("close", () => endRequestScope(scope));
+      }
+      next();
+    });
+  };
+}
+
+/** The slice of an Express response this reads: Node's `close`, emitted once the response is done, finished
+ * or aborted alike. */
+interface ClosingResponse {
+  once?(event: "close", listener: () => void): unknown;
 }
 
 /** The slice of an Express request this reads. Narrowed rather than typed as Express's own Request, so

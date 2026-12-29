@@ -24,6 +24,7 @@ by that worker.
 
 from __future__ import annotations
 
+import secrets
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -46,7 +47,14 @@ _request_state: ContextVar[Optional[Dict[str, Any]]] = ContextVar("condux_reques
 # explicit clear, kept so that it hides the process value for that request: otherwise a user set outside
 # any request (middleware registered in the wrong order) would ride every request that tried to clear it.
 def _new_state() -> Dict[str, Any]:
-    return {"tags": {}, "contexts": {}, "breadcrumbs": []}
+    return {"tags": {}, "contexts": {}, "breadcrumbs": [], "scope_id": secrets.token_hex(8), "ended_at": None}
+
+
+# The context an event from an ended request scope carries. Work the request started keeps the scope after
+# the request, so its events keep the request's user, which is right for the request's own follow up work
+# and wrong for a shared loop that happened to start there. The SDK cannot tell them apart; the server can,
+# from how long after the end they arrive.
+SCOPE_CONTEXT = "condux_scope"
 
 
 @contextmanager
@@ -55,11 +63,17 @@ def request_scope() -> Iterator[None]:
 
     The integrations wrap each request in this. Call it directly for a background job or consumer, which
     has the same problem: many in flight at once, each wanting its own identity on its own events.
+
+    Work the request starts that outlives it (an asyncio task, a ``call_later`` callback, ``to_thread``)
+    carries the scope with its copy of the context and keeps its values. On the way out the scope records
+    when the request ended, so that work's events carry a ``condux_scope`` context saying how long ago.
     """
-    token = _request_state.set(_new_state())
+    state = _new_state()
+    token = _request_state.set(state)
     try:
         yield
     finally:
+        state["ended_at"] = time.monotonic()
         # Always reset. A thread returned to a WSGI pool with state still attached would hand it to the
         # next request that worker picks up, which is the exact leak this exists to prevent.
         _request_state.reset(token)
@@ -135,8 +149,12 @@ def clear_scope() -> None:
     global _user
     state = _request_state.get()
     if state is not None:
-        state.clear()
-        state.update(_new_state())
+        # The values go, each replaced in place so a capture on another thread never finds a key missing;
+        # which scope this is and when its request ended stay.
+        state.pop("user", None)
+        state["tags"] = {}
+        state["contexts"] = {}
+        state["breadcrumbs"] = []
         return
     _user = None
     _tags.clear()
@@ -158,6 +176,10 @@ def scope_fields() -> Dict[str, Any]:
     contexts = {
         name: value for name, value in {**_contexts, **state.get("contexts", {})}.items() if value is not None
     }
+    ended_at = state.get("ended_at")
+    if ended_at is not None:
+        ended_ms_ago = int((time.monotonic() - ended_at) * 1000)
+        contexts[SCOPE_CONTEXT] = {"ended_ms_ago": ended_ms_ago, "scope_id": state.get("scope_id")}
     # Concatenated, not merged: the trail is a sequence, and the process-level crumbs genuinely happened
     # before the ones recorded during the request.
     breadcrumbs = [*_breadcrumbs, *state.get("breadcrumbs", [])][-MAX_BREADCRUMBS:]
