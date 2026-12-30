@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRelativeTime, formatTimestamp } from "./time";
+import { formatDuration, formatRelativeTime, formatTimestamp } from "./time";
 
 describe("formatRelativeTime", () => {
   const now = new Date("2026-07-17T12:00:00Z");
@@ -17,6 +17,20 @@ describe("formatRelativeTime", () => {
 
   it("clamps a future timestamp to 0s rather than going negative", () => {
     expect(formatRelativeTime("2026-07-17T12:00:30Z", now)).toBe("0s");
+  });
+});
+
+describe("formatDuration", () => {
+  it("renders the largest whole unit, with no week cutoff", () => {
+    expect(formatDuration(0)).toBe("0s");
+    expect(formatDuration(59_400)).toBe("59s");
+    expect(formatDuration(90_000)).toBe("1m");
+    expect(formatDuration(7_200_000)).toBe("2h");
+    expect(formatDuration(30 * 86_400_000)).toBe("30d");
+  });
+
+  it("clamps a negative span to 0s", () => {
+    expect(formatDuration(-1000)).toBe("0s");
   });
 });
 

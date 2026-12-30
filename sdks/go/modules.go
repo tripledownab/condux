@@ -63,10 +63,7 @@ func collectModules() map[string]string {
 		// A replace directive means the built code is NOT the version the requirement names, so report
 		// what was actually built. Reporting the replaced-away version would name a version this binary
 		// does not contain, which is the one kind of wrong answer this feature must not give.
-		effective := dep
-		if dep.Replace != nil {
-			effective = dep.Replace
-		}
+		effective := toBuiltModule(dep)
 		if effective.Path != "" && isRealVersion(effective.Version) {
 			// The requirement's module path is the name the ecosystem knows, even under a replace: OSV
 			// indexes advisories against the required module, not against a local fork's path.
@@ -74,6 +71,15 @@ func collectModules() map[string]string {
 		}
 	}
 	return found
+}
+
+// toBuiltModule returns the module whose code was built for a requirement: its replacement, when a replace
+// directive names one.
+func toBuiltModule(dep *debug.Module) *debug.Module {
+	if dep.Replace != nil {
+		return dep.Replace
+	}
+	return dep
 }
 
 // isRealVersion rejects the placeholders the toolchain uses when there is no released version to name.

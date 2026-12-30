@@ -38,7 +38,7 @@ func captureStack(fromPanic bool) []frame {
 				Function: f.Function,
 				Module:   packageOf(f.Function),
 				Lineno:   f.Line,
-				InApp:    isInApp(f.File, goroot),
+				InApp:    frameInApp(f, goroot),
 			})
 		}
 	}
@@ -76,6 +76,8 @@ func toPanicSite(raw []runtime.Frame) []runtime.Frame {
 //
 // A vendored build (vendor/ beside the source) is deliberately NOT excluded here: those files are inside
 // the user's own tree and a path check cannot tell them from application code without guessing.
+//
+// A build that names its main module is read by inapp.go instead; this rule is for one that does not.
 func isInApp(file string, goroot string) bool {
 	if file == "" {
 		return false
@@ -83,8 +85,8 @@ func isInApp(file string, goroot string) bool {
 	if goroot != "" && strings.HasPrefix(file, goroot) {
 		return false
 	}
-	// The module cache, wherever GOMODCACHE puts it. Matched as a path segment so a user directory
-	// merely called "mod" cannot collide.
+	// The module cache where Go keeps it by default ($GOPATH/pkg/mod); a GOMODCACHE elsewhere is not
+	// recognised. Matched as a path segment so a user directory merely called "mod" cannot collide.
 	return !strings.Contains(file, "/pkg/mod/")
 }
 

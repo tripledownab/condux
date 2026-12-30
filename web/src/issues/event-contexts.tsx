@@ -1,23 +1,29 @@
 "use client";
 
 // The contexts and extra data of one sampled event, as the SDK sent them: Sentry's own contexts (app,
-// device, os) and any the app named, each a list of its members, then the event's extra.
+// device, os) and any the app named, each a list of its members, then the event's extra. A scope context
+// in the shape the SDKs send is a line of its own instead (scope-context.tsx).
 
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { ContextPermissions, toPermissions } from "./context-permissions";
 import type { ParsedEvent } from "./event-payload";
+import { SCOPE_CONTEXT, ScopeContextLine, toScopeEnd } from "./scope-context";
 
 export function EventContexts({ event }: { event: ParsedEvent }) {
   const translate = useTranslations("issues.event");
-  const contexts = Object.entries(event.contextDetails);
+  const scopeEnd = toScopeEnd(event.contextDetails);
+  const contexts = Object.entries(event.contextDetails).filter(
+    ([name]) => !(scopeEnd && name === SCOPE_CONTEXT),
+  );
   const extra = Object.entries(event.extra);
-  if (contexts.length === 0 && extra.length === 0) {
+  if (!scopeEnd && contexts.length === 0 && extra.length === 0) {
     return null;
   }
 
   return (
     <div className="flex flex-col gap-3">
+      {scopeEnd ? <ScopeContextLine end={scopeEnd} /> : null}
       {contexts.length > 0 ? (
         <section>
           <h4 className="text-xs font-medium uppercase text-muted-foreground">

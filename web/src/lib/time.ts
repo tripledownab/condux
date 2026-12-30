@@ -4,6 +4,12 @@
 // week. `now` is injectable so the output is deterministic in tests.
 export function formatRelativeTime(iso: string, now: Date = new Date()): string {
   const seconds = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 1000));
+  return seconds < 7 * 86_400 ? formatDuration(seconds * 1000) : iso.slice(0, 10);
+}
+
+// A compact span of time ("5s", "3m", "2h", "4d"), the largest unit floored, seconds rounded.
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
   if (seconds < 60) {
     return `${seconds}s`;
   }
@@ -15,11 +21,7 @@ export function formatRelativeTime(iso: string, now: Date = new Date()): string 
   if (hours < 24) {
     return `${hours}h`;
   }
-  const days = Math.floor(hours / 24);
-  if (days < 7) {
-    return `${days}d`;
-  }
-  return iso.slice(0, 10);
+  return `${Math.floor(hours / 24)}d`;
 }
 
 // Whole days between an ISO timestamp and now, floored, never negative. `now` is injectable so callers

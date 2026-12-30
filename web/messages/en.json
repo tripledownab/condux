@@ -1070,6 +1070,8 @@
       "breadcrumbs": "Breadcrumbs",
       "contexts": "Contexts",
       "extra": "Additional data",
+      "scopeEnded": "Captured {duration} after the request that started this work had ended.",
+      "scopeId": "Scope {scopeId}",
       "permissions": "Permissions",
       "permissionGranted": "granted",
       "permissionDenied": "not granted",
